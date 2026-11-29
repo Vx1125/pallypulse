@@ -1222,8 +1222,19 @@ function ns.Debug(arg)
         ns.Print(("Missing %d, expiring %d, out of range %d"):format(st.missing, st.expiring, st.far))
         for i, j in ipairs(jobs) do
             if i > 12 then ns.Print("  ...") break end
-            ns.Print(("  %d. %s -> %s%s%s"):format(i, j.spell, j.name or j.unit, j.near and "" or " (out of range)",
-                j.rebless and " (re-bless)" or ""))
+            -- raw range answers, to tell a far player from a range check that fails
+            local vis = ns.SafeUnit(UnitIsVisible, j.unit, "?")
+            local rng = ns.InRange and ns.InRange(j.spell, j.unit)
+            local srng = (j.greater and ns.BY_KEY[j.key]) and ns.InRange(ns.BY_KEY[j.key].single, j.unit)
+            ns.Print(("  %d. %s -> %s [%s] left=%s visible=%s range=%s%s%s%s"):format(i, j.spell, j.name or j.unit, tostring(j.unit),
+                j.remaining and ("%ds"):format(j.remaining) or "missing", tostring(vis), tostring(rng),
+                j.greater and (" singleRange=" .. tostring(srng)) or "",
+                j.near and "" or " (out of range)", j.rebless and " (re-bless)" or ""))
+        end
+        local sb = ns.smartBtn
+        if sb then
+            ns.Print(("Key now: %s -> %s   (alt: %s)"):format(tostring(sb:GetAttribute("spell1")), tostring(sb:GetAttribute("unit1")),
+                tostring(sb:GetAttribute("alt-spell1"))))
         end
         for _, e in ipairs(ns.roster) do
             local role, why = ns.GuessRole(e)
