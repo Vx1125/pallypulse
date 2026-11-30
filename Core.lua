@@ -518,8 +518,11 @@ end
 -- Rows you can't edit keep what they have, and their blessings count as taken.
 function ns.AutoAssign()
     local free, before = {}, {}
+    local function Fixed(pal)       -- a paladin without an addon whose blessings we've seen
+        return ns.inferred[pal] ~= nil and next(ns.inferred[pal]) ~= nil
+    end
     for _, pal in ipairs(ns.paladins) do
-        if ns.CanEditRow(pal) then
+        if ns.CanEditRow(pal) and not Fixed(pal) then
             free[#free + 1] = pal
             local c = {}
             for _, k in pairs(ns.assign[pal] or {}) do c[k] = (c[k] or 0) + 1 end
@@ -538,7 +541,7 @@ function ns.AutoAssign()
         if ns.byClass[class] then
             local used = {}
             for _, pal in ipairs(ns.paladins) do
-                if not ns.CanEditRow(pal) then
+                if not ns.CanEditRow(pal) or Fixed(pal) then
                     local k = ns.assign[pal] and ns.assign[pal][class]
                     if k then used[k] = true end
                 end
@@ -692,6 +695,83 @@ function ns.ScheduleAutoOath()
     if C_Timer and C_Timer.After then C_Timer.After(0.5, run) else run() end
 end
 
+-- Paladins without PallyPulse or PallyPower don't tell us what they bless, but their
+-- blessings show on the players. Every few seconds (out of combat) their row is filled in from
+-- what they've actually cast: per class, the blessing most of that class has from them.
+-- Only empty or previously seen cells are written, nothing is sent to the group, and any of
+-- your own class blessings that now duplicate theirs are moved to the next one that class
+-- wants (unless you picked it by hand).
+ns.inferred = {}           -- [paladin][CLASS] = true: filled in from the players' buffs
+function ns.InferRows()
+    if InCombatLockdown() or not IsInGroup() then return end
+    local me = Me()
+    local changed = false
+    for _, pal in ipairs(ns.paladins) do
+        local silent = pal ~= me and ns.caps[pal] == nil and not (ns.IsFakeName and ns.IsFakeName(pal))
+        if silent then
+            ns.inferred[pal] = ns.inferred[pal] or {}
+            ns.assign[pal] = ns.assign[pal] or {}
+            for class, members in pairs(ns.byClass) do
+                local count, best, bestN = {}, nil, 0
+                for _, e in ipairs(members) do
+                    local found = ns.ScanBlessings(e.unit)
+                    local src = found and found._src
+                    if src then
+                        for key, who in pairs(src) do
+                            if who == pal then
+                                count[key] = (count[key] or 0) + 1
+                                if count[key] > bestN then best, bestN = key, count[key] end
+                            end
+                        end
+                    end
+                end
+                local cur = ns.assign[pal][class]
+                if best and best ~= cur and (cur == nil or ns.inferred[pal][class]) then
+                    ns.assign[pal][class] = best
+                    ns.inferred[pal][class] = true
+                    changed = true
+                end
+            end
+        else
+            ns.inferred[pal] = nil
+        end
+    end
+    if not changed then return end
+    -- your own blessings that now duplicate a silent paladin's: move them along
+    local row = ns.assign[me]
+    if row then
+        for class, key in pairs(row) do
+            if not ns.ClassByHand(me, class) then
+                local taken = {}
+                for _, pal in ipairs(ns.paladins) do
+                    local k = pal ~= me and ns.assign[pal] and ns.assign[pal][class]
+                    if k then taken[k] = true end
+                end
+                if taken[key] then
+                    local caps = ns.caps[me]
+                    local pick
+                    for _, k in ipairs(ClassOrder(class)) do
+                        if not taken[k] and (not caps or caps[k]) then pick = k break end
+                    end
+                    ns.SetAssignment(me, class, pick or "NONE", true)
+                end
+            end
+        end
+    end
+    if ns.AutoOverrides then ns.AutoOverrides() end
+    ns.dirty = true
+    if ns.RefreshWindow then ns.RefreshWindow() end
+end
+
+local inferTick = CreateFrame("Frame")
+local inferElapsed = 0
+inferTick:SetScript("OnUpdate", function(_, dt)
+    inferElapsed = inferElapsed + dt
+    if inferElapsed < 3 then return end
+    inferElapsed = 0
+    if ns.db and #ns.paladins > 1 then pcall(ns.InferRows) end
+end)
+
 function ns.ClearAll()
     for _, pal in ipairs(ns.paladins) do
         if ns.CanEditRow(pal) then
@@ -798,7 +878,7 @@ function ns.ScanBlessings(unit)
     scanCache[unit] = found
     local modern = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
     for i = 1, 40 do
-        local name, exp
+        local name, exp, src
         local hidden, finished = false, false
         -- Every slot is read on its own inside pcall: a "secret" aura raises an error for
         -- addon code, and one hidden aura must not stop the scan or show an error popup.
@@ -809,14 +889,14 @@ function ns.ScanBlessings(unit)
             elseif not d then
                 finished = true
             else
-                local ok2, n, e = pcall(function() return d.name, d.expirationTime end)
-                if ok2 then name, exp = n, e else hidden = true end
+                local ok2, n, e, su = pcall(function() return d.name, d.expirationTime, d.sourceUnit end)
+                if ok2 then name, exp, src = n, e, su else hidden = true end
             end
         else
-            local ok, n, _, _, _, _, e = pcall(UnitBuff, unit, i)
+            local ok, n, _, _, _, _, e, su = pcall(UnitBuff, unit, i)
             if not ok then hidden = true
             elseif not n then finished = true
-            else name, exp = n, e end
+            else name, exp, src = n, e, su end
         end
         if finished then break end
         if hidden or not Readable(name) then
@@ -829,6 +909,11 @@ function ns.ScanBlessings(unit)
                 if not Readable(exp) then exp = nil end
                 exp = exp or 0
                 if not found[key] or exp > found[key] then found[key] = exp end
+                -- who cast it (for paladins without an addon, see ns.InferRows)
+                if type(src) == "string" and Readable(src) then
+                    local who = FullName(src)
+                    if who then found._src = found._src or {}; found._src[key] = who end
+                end
             end
         end
     end

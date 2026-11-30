@@ -447,6 +447,9 @@ local function BuildBlessings(P)
                     if #got > 0 then lines[#lines + 1] = W.Hex(unpack(S.dim)) .. "To:|r " .. table.concat(got, ", ") end
                     if #other > 0 then lines[#lines + 1] = W.Hex(unpack(S.dim)) .. "Except:|r " .. table.concat(other, ", ") end
                 end
+                if key and ns.inferred[self.pal] and ns.inferred[self.pal][self.class] then
+                    lines[#lines + 1] = W.Hex(unpack(S.dim)) .. "Seen on the players (no addon)|r"
+                end
                 if key and ns.caps[self.pal] and not ns.caps[self.pal][key] then
                     lines[#lines + 1] = W.Hex(unpack(S.bad)) .. "Not known by " .. ns.FirstName(self.pal) .. "|r"
                 end

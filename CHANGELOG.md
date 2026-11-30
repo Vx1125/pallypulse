@@ -1,6 +1,7 @@
 # PallyPulse
 
 ## 1.4.4
+- Paladins without PallyPulse or PallyPower: their blessings are read off the players and filled into their row, and yours move off any blessing they already give.
 - Blessings tab: a class blessing you pick by hand now goes to every player of that class (spec-based exceptions for that class are dropped until the next Auto-assign).
 - /pulse debug test shows range and visibility for each player.
 
