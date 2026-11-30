@@ -538,6 +538,10 @@ function ns.AutoOverrides()
         local req = db.requests[e.name]
         local role = ns.GuessRole(e)
         local prefs = ns.PrefsFor(e)
+        -- a class blessing picked by hand: no spec-based changes for that class, requests only
+        for _, pal in ipairs(pals) do
+            if ns.ClassByHand(pal, e.class) then prefs = nil break end
+        end
         local list, seen = {}, {}
         for _, k in ipairs(req or {}) do if not seen[k] then seen[k] = true; list[#list + 1] = k end end
         for _, k in ipairs(prefs or {}) do if not seen[k] then seen[k] = true; list[#list + 1] = k end end

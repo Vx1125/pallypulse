@@ -1,5 +1,9 @@
 # PallyPulse
 
+## 1.4.4
+- Blessings tab: a class blessing you pick by hand now goes to every player of that class (spec-based exceptions for that class are dropped until the next Auto-assign).
+- /pulse debug test shows range and visibility for each player.
+
 ## 1.4.3
 - Raid frame icons (and click to bless) on HealKit frames.
 

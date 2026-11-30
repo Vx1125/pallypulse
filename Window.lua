@@ -62,7 +62,7 @@ local function Cycle(pal, class, dir)
     local idx = 1
     for i, o in ipairs(list) do if o.key == cur then idx = i break end end
     idx = ((idx - 1 + dir) % #list) + 1
-    ns.SetAssignment(pal, class, list[idx].key, true)
+    ns.SetClassByHand(pal, class, list[idx].key)
 end
 
 -- Conflicts (ns.AssignmentConflicts: the same blessing reaching a player twice) and classes in
@@ -408,11 +408,11 @@ local function BuildBlessings(P)
             cell:SetScript("OnClick", function(self, btn)
                 if not CanEdit(self.pal) then return end
                 if btn == "RightButton" or IsShiftKeyDown() then
-                    ns.SetAssignment(self.pal, self.class, "NONE", true)
+                    ns.SetClassByHand(self.pal, self.class, "NONE")
                 else
                     local cur = (ns.assign[self.pal] and ns.assign[self.pal][self.class]) or "NONE"
                     local pal, class = self.pal, self.class
-                    OpenPicker(self, BlessingOptions(pal), cur, function(key) ns.SetAssignment(pal, class, key, true) end)
+                    OpenPicker(self, BlessingOptions(pal), cur, function(key) ns.SetClassByHand(pal, class, key) end)
                 end
             end)
             cell:SetScript("OnMouseWheel", function(self, delta)

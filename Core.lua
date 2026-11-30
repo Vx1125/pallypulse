@@ -383,6 +383,22 @@ function ns.SetAssignment(pal, class, key, broadcast)
     end
 end
 
+-- A class blessing picked by hand on the Blessings tab: it goes to every player of that class.
+-- Spec-based personal blessings from this paladin to that class are dropped (and not planned
+-- again until the next Auto-assign); !bless requests and hand-set personal blessings stay.
+function ns.SetClassByHand(pal, class, key)
+    ns.db.classHand = ns.db.classHand or {}
+    ns.db.classHand[pal] = ns.db.classHand[pal] or {}
+    ns.db.classHand[pal][class] = true
+    ns.SetAssignment(pal, class, key, true)
+    if ns.AutoOverrides then ns.AutoOverrides() end
+end
+
+-- Was this paladin's blessing for the class picked by hand (since the last Auto-assign)?
+function ns.ClassByHand(pal, class)
+    return ns.db.classHand and ns.db.classHand[pal] and ns.db.classHand[pal][class] or false
+end
+
 local function OnAddonMessage(prefix, text, channel, sender)
     if prefix ~= PREFIX then return end
     sender = StripRealm(Ambiguate(sender or "", "none"))
@@ -509,6 +525,7 @@ function ns.AutoAssign()
             for _, k in pairs(ns.assign[pal] or {}) do c[k] = (c[k] or 0) + 1 end
             before[pal] = c
             ns.assign[pal] = {}
+            if ns.db.classHand then ns.db.classHand[pal] = nil end   -- Auto-assign plans everything again
         end
     end
     local function Can(pal, key) local caps = ns.caps[pal]; return not caps or caps[key] end
@@ -682,6 +699,7 @@ function ns.ClearAll()
             ns.oath[pal] = nil
             if ns.db.override then ns.db.override[pal] = nil end
             if ns.db.autoOverride then ns.db.autoOverride[pal] = nil end
+            if ns.db.classHand then ns.db.classHand[pal] = nil end
             if ns.db.auraAssign then ns.db.auraAssign[pal] = nil end
             ns.BroadcastRow(pal)
         end
