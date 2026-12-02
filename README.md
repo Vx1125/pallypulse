@@ -16,6 +16,9 @@ Install from CurseForge, or copy the `PallyPulse` folder into
 `World of Warcraft\_forever_\Interface\AddOns`. No libraries are required; fonts and sounds
 from LibSharedMedia are used when another addon has loaded it.
 
+Raid frame icons work on Blizzard, ElvUI, Cell, VuhDo, Grid2, HealBot, HealKit and similar
+group frames. Non-English clients: spells are matched by ID; the interface text is English.
+
 ## Quick start
 
 1. `/pulse` opens the window.
@@ -53,3 +56,7 @@ Chat, for anyone in the group: `!bless want <blessings>`, `!bless clear`, `!bles
 Needs the repository secret `CF_API_KEY` (a CurseForge API token), and
 Settings > Actions > General > Workflow permissions set to "Read and write".
 `check.yml` syntax-checks the Lua on every push.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

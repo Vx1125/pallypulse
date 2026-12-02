@@ -82,8 +82,8 @@ casts or edit out the global cooldown.
 | Changelog | `CHANGELOG.md` has 1.4.0 at the top and is shipped with the package. |
 | Naming | "PallyPulse" everywhere (toc Title, slash command `/pulse` and `/pallypulse`, saved variable `PallyPulseDB`). |
 | Install | README covers CurseForge and manual install. |
-| Support | GitHub Issues is enabled on a public repo. **To do:** add it as the Issues link (and the repo as Source) in the CurseForge project settings. |
-| License | **No license file** in the repo and none set on GitHub. Choose one before inviting contributions; set it on CurseForge to match. (Not changed here.) |
+| Support | GitHub Issues is enabled on a public repo. **To do (CurseForge settings):** Issues link https://github.com/Vx1125/pallypulse/issues, Source https://github.com/Vx1125/pallypulse. |
+| License | MIT (`LICENSE`, 1.4.5). **To do:** set MIT in the CurseForge project settings. |
 | Screenshots | Replaced with 1.4.0 images. Old images (`*-v2.jpg`, `flat-style.jpg`, `priorities.jpg`, `banner-v2.jpg`) stay in `media/` until the new description is live, then can be deleted. |
 | Description | Rewritten for 1.4.0 (`CURSEFORGE.md`). Dropped Classic/Flat and Light's Vigil. |
 | Docs | `DESIGN.md` brought up to date (Light blessing, Vigil and Forbearance icons, Widgets, tab names). |
@@ -98,5 +98,7 @@ release.
 - PallyPower sync with the PallyPower version players actually run now (built against Forever 10.10.26).
 - Oath auto-target picks up Main Tank markers (`GetPartyAssignment`) and group Tank roles on Forever.
 - Greater Blessings are used at the set class size and consume Symbols of Kings.
-- Raid frame icons and click-to-cast on Blizzard's party and raid frames (not ElvUI, HealBot and the like).
+- Raid frame icons and click-to-cast on Blizzard, ElvUI, Cell, VuhDo, Grid2, HealBot and HealKit frames (`/pulse debug frames` lists what was found).
+- Non-English clients: hand blessings, seals and ready check columns match; spec detection falls back to role guesses.
+- First-run quick start shows once for a paladin with Smart Buff unbound.
 - Dead and offline players never show as missing in the ready check.

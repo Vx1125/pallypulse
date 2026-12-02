@@ -65,7 +65,7 @@ Each press casts one spell. Nothing is cast without you pressing the key or clic
 ![Standard, Compact or Action only](https://raw.githubusercontent.com/Vx1125/pallypulse/main/media/layouts-v3.jpg)
 
 - A compact bar: Standard rows, icon-only Compact, or Action only (just what you still owe).
-- Your blessing and time left on Blizzard's party and raid frames. Click the icon to cast it, in combat too.
+- Your blessing and time left on raid frames: Blizzard, ElvUI, Cell, VuhDo, Grid2, HealBot, HealKit and similar. Click the icon to cast it, in combat too.
 - Separate scale for the bar, the window and the ready check; row size, opacity and class names.
 - Sound alerts, plus LibSharedMedia sounds and fonts from your other addons.
 - Test mode: a fake raid to try everything solo.
@@ -95,6 +95,9 @@ Yes. Presets on the Blessings tab.
 
 **Which game versions?**
 WoW Forever only.
+
+**Does it work on non-English clients?**
+Yes. Spells are matched by ID. The interface text is English.
 
 **Where do I report a bug?**
 On GitHub: https://github.com/Vx1125/pallypulse/issues, or in the comments here. `/pulse debug` output helps.

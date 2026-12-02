@@ -1123,3 +1123,52 @@ function ns.HideMenus()
     if picker then picker:Hide() end
     if ns.HidePresetMenu then ns.HidePresetMenu() end
 end
+
+-- ---------------------------------------------------------------------------
+-- First run: a small card with the three steps, once per character (paladins only).
+-- ---------------------------------------------------------------------------
+local welcome
+local function ShowWelcome()
+    if welcome then welcome:Show() return end
+    welcome = W.Panel(UIParent, 300, 168, "PallyPulseWelcome")
+    welcome:SetPoint("CENTER", 0, 120)
+    welcome:SetFrameStrata("DIALOG")
+    tinsert(UISpecialFrames, "PallyPulseWelcome")
+    local band = welcome:CreateTexture(nil, "BACKGROUND", nil, 1)
+    band:SetPoint("TOPLEFT", 1, -1); band:SetPoint("TOPRIGHT", -1, -1); band:SetHeight(24)
+    band:SetColorTexture(unpack(S.header))
+    local t = W.Text(welcome, 13, S.gold, "LEFT", S.head)
+    t:SetPoint("TOPLEFT", 10, -6); t:SetText("PallyPulse")
+    local function Done() ns.db.welcomed = true; welcome:Hide() end
+    W.CloseButton(welcome, Done):SetPoint("TOPRIGHT", -4, -3)
+    local steps = {
+        "1. Options: bind |cffd6b266Smart Buff|r",
+        "2. Blessings tab: |cffd6b266Auto-assign|r",
+        "3. Press Smart Buff until all buffed",
+    }
+    for i, line in ipairs(steps) do
+        local l = W.Text(welcome, 12, S.text, "LEFT")
+        l:SetPoint("TOPLEFT", 14, -26 - i * 22); l:SetText(line)
+    end
+    local opt = W.Button(welcome, "Bind Smart Buff", 130, 22, function()
+        Done()
+        if ns.ToggleSettings then ns.ToggleSettings() end
+    end)
+    opt:SetPoint("BOTTOMLEFT", 12, 12)
+    local ok = W.Button(welcome, "Got it", 80, 22, Done)
+    ok:SetPoint("BOTTOMRIGHT", -12, 12)
+end
+ns.ShowWelcome = ShowWelcome
+
+local wf = CreateFrame("Frame")
+wf:RegisterEvent("PLAYER_ENTERING_WORLD")
+wf:SetScript("OnEvent", function(self)
+    self:UnregisterAllEvents()
+    C_Timer.After(4, function()
+        local _, class = UnitClass("player")
+        if not ns.db or ns.db.welcomed or class ~= "PALADIN" then return end
+        -- already set up (an existing user): never show it
+        if GetBindingKey and GetBindingKey("CLICK PallyPulseSmartButton:LeftButton") then ns.db.welcomed = true return end
+        if not InCombatLockdown() then ShowWelcome() end
+    end)
+end)

@@ -1,5 +1,11 @@
 # PallyPulse
 
+## 1.4.5
+- Raid frame icons on ElvUI, Cell, VuhDo, Grid2, HealBot and similar frames.
+- First-run quick start.
+- Other client languages: hand blessings, seals and ready check buffs.
+- MIT license.
+
 ## 1.4.4
 - Paladins without PallyPulse or PallyPower: their blessings are read off the players and filled into their row, and yours move off any blessing they already give.
 - Blessings tab: a class blessing you pick by hand now goes to every player of that class (spec-based exceptions for that class are dropped until the next Auto-assign).
