@@ -220,6 +220,7 @@ function ns.OathKnown()
         end
     end)
     if not id then return false end
+    ns.OATH.id = ns.OATH.id or id     -- shown by /pulse debug, so its id can be added for other languages
     if SpellKnownById(id) then return true end
     local ok, res = pcall(function() return IsPlayerSpell and IsPlayerSpell(id) end)
     return ok and res and true or false
@@ -1371,7 +1372,7 @@ function ns.Debug(arg)
         end
         if not any then ns.Print("No assignments") end
         local ounit, oleft = ns.OathStatus()
-        ns.Print(("Oath of Light: known=%s target=%s unit=%s remaining=%s"):format(tostring(ns.oathCap[me]),
+        ns.Print(("Oath of Light: id=%s known=%s target=%s unit=%s remaining=%s"):format(tostring(ns.OATH.id), tostring(ns.oathCap[me]),
             tostring(ns.oath[me]), tostring(ounit), (oleft == math.huge and "up") or (oleft and ("%ds"):format(oleft)) or "missing"))
         ns.Print(("Combat queue available=%s, re-bless target by=%s"):format(
             tostring(ns.combatQueueAvailable), tostring(ns.reblessHow)))

@@ -41,6 +41,7 @@ local SEALS = {
     { name = "Seal of Light",         id = 20165, icon = ICON .. "Spell_Holy_HealingAura" },
     { name = "Seal of Wisdom",        id = 20166, icon = ICON .. "Spell_Holy_RighteousnessAura" },
 }
+ns.SEALS = SEALS   -- names are localized at login (ns.LocalizeSpells)
 local function KnownSeals()
     local list = {}
     for _, sl in ipairs(SEALS) do

@@ -1,7 +1,8 @@
 local ADDON, ns = ...
 
 -- Everything game-specific lives here so it is easy to tweak for WoW Forever.
--- Spell names are matched in English. Edit the strings below for other locales.
+-- Spell names are written in English; on other clients ns.LocalizeSpells (Auras.lua) swaps in
+-- the client's own names, looked up by spell id. Oath of Light has no known id yet.
 
 ns.CLASSES = {
     "WARRIOR", "ROGUE", "HUNTER", "MAGE", "WARLOCK",
@@ -113,11 +114,13 @@ ns.HAND = {
     ["Blessing of Protection"] = true,
     ["Blessing of Sacrifice"]  = true,
 }
+ns.HAND_IDS = { 1044, 1022, 6940 }   -- Freedom, Protection, Sacrifice (for other languages)
 ns.REBLESS_WINDOW = 120   -- seconds after a hand blessing during which that player is re-blessed first
 
 -- Oath of Light: single target, 5 minutes, one target per paladin.
 -- Kept apart from the class blessings; each paladin picks one player for it.
 ns.OATH = {
+    id       = nil,   -- set once found on an English client (Forever's own talent)
     name     = "Oath of Light",
     icon     = ICON .. "Spell_Holy_HolyBolt",  -- fallback; replaced by the real spell icon at runtime if found
     duration = 300,

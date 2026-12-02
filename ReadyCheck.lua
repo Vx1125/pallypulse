@@ -26,18 +26,21 @@ for _, b in ipairs(ns.BLESSINGS) do
     COLS[#COLS + 1] = { key = b.key, label = b.single:gsub("^Blessing of ", ""), icon = b.icon,
                         names = { [b.single] = true, [b.greater] = true }, from = { PALADIN = true }, blessing = true }
 end
-local function Col(key, label, icon, names, from)
+-- names in English; ids let ns.LocalizeSpells add the client's own names on other languages
+local function Col(key, label, icon, names, from, ids)
     local set = {}
     for _, n in ipairs(names) do set[n] = true end
-    COLS[#COLS + 1] = { key = key, label = label, icon = ICON .. icon, names = set, from = from, raid = true }
+    COLS[#COLS + 1] = { key = key, label = label, icon = ICON .. icon, names = set, from = from, raid = true, ids = ids }
 end
-Col("FORT",   "Fortitude",   "Spell_Holy_WordFortitude",  { "Power Word: Fortitude", "Prayer of Fortitude" }, { PRIEST = true })
-Col("MOTW",   "Mark of the Wild",      "Spell_Nature_Regeneration", { "Mark of the Wild", "Gift of the Wild" }, { DRUID = true })
-Col("INT",    "Intellect", "Spell_Holy_MagicalSentry",  { "Arcane Intellect", "Arcane Brilliance" }, { MAGE = true })
-Col("SPIRIT", "Spirit",    "Spell_Holy_DivineSpirit",   { "Divine Spirit", "Prayer of Spirit" }, { PRIEST = true })
-Col("FOOD",   "Food",      "INV_Misc_Food_14",          { "Well Fed" })
+Col("FORT",   "Fortitude",   "Spell_Holy_WordFortitude",  { "Power Word: Fortitude", "Prayer of Fortitude" }, { PRIEST = true }, { 1243, 21562 })
+Col("MOTW",   "Mark of the Wild",      "Spell_Nature_Regeneration", { "Mark of the Wild", "Gift of the Wild" }, { DRUID = true }, { 1126, 21849 })
+Col("INT",    "Intellect", "Spell_Holy_MagicalSentry",  { "Arcane Intellect", "Arcane Brilliance" }, { MAGE = true }, { 1459, 23028 })
+Col("SPIRIT", "Spirit",    "Spell_Holy_DivineSpirit",   { "Divine Spirit", "Prayer of Spirit" }, { PRIEST = true }, { 14752, 27681 })
+Col("FOOD",   "Food",      "INV_Misc_Food_14",          { "Well Fed" }, nil, { 19705 })
 Col("FLASK",  "Flask",     "INV_Potion_97",
-    { "Flask of the Titans", "Supreme Power", "Distilled Wisdom", "Chromatic Resistance", "Petrification" })
+    { "Flask of the Titans", "Supreme Power", "Distilled Wisdom", "Chromatic Resistance", "Petrification" }, nil,
+    { 17626, 17628, 17627, 17629, 17624 })
+ns.RC_COLS = COLS
 
 local win
 local shownCols = {}

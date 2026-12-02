@@ -222,6 +222,13 @@ function ns.LocalizeSpells()
     end
     for _, a in ipairs(ns.AURAS) do local n = N(a.id); if n then a.name = n end end
     local rf = N(ns.RF.id); if rf then ns.RF.name = rf end
+    -- hand blessings (so Smart Buff still waits for them), seals, ready check columns
+    for _, id in ipairs(ns.HAND_IDS or {}) do local n = N(id); if n then ns.HAND[n] = true end end
+    for _, sl in ipairs(ns.SEALS or {}) do local n = N(sl.id); if n then sl.name = n end end
+    for _, col in ipairs(ns.RC_COLS or {}) do
+        for _, id in ipairs(col.ids or {}) do local n = N(id); if n then col.names[n] = true end end
+    end
+    if ns.OATH.id then local n = N(ns.OATH.id); if n then ns.OATH.name = n end end
 end
 
 -- Should you have Righteous Fury up, and is it? (only while you're marked as tank)
