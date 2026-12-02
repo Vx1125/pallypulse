@@ -82,8 +82,8 @@ casts or edit out the global cooldown.
 | Changelog | `CHANGELOG.md` has 1.4.0 at the top and is shipped with the package. |
 | Naming | "PallyPulse" everywhere (toc Title, slash command `/pulse` and `/pallypulse`, saved variable `PallyPulseDB`). |
 | Install | README covers CurseForge and manual install. |
-| Support | GitHub Issues is enabled on a public repo. **To do (CurseForge settings):** Issues link https://github.com/Vx1125/pallypulse/issues, Source https://github.com/Vx1125/pallypulse. |
-| License | MIT (`LICENSE`, 1.4.5). **To do:** set MIT in the CurseForge project settings. |
+| Support | GitHub Issues on a public repo, linked as Issues and Source on CurseForge. |
+| License | MIT (`LICENSE`), set on CurseForge too. |
 | Screenshots | Replaced with 1.4.0 images. Old images (`*-v2.jpg`, `flat-style.jpg`, `priorities.jpg`, `banner-v2.jpg`) stay in `media/` until the new description is live, then can be deleted. |
 | Description | Rewritten for 1.4.0 (`CURSEFORGE.md`). Dropped Classic/Flat and Light's Vigil. |
 | Docs | `DESIGN.md` brought up to date (Light blessing, Vigil and Forbearance icons, Widgets, tab names). |
