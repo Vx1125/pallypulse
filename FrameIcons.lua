@@ -1,7 +1,8 @@
 local ADDON, ns = ...
 local S, W = ns.STYLE, ns.W
 
--- Big, readable blessing icons on Blizzard's party and raid frames, and on HealKit's frames.
+-- Big, readable blessing icons on party and raid frames: Blizzard's, HealKit's, and other group
+-- frame addons' (ElvUI, Cell, VuhDo, Grid2, HealBot...).
 --
 -- On each frame, right side, inside the health bar:
 --   [blessing]  the blessing you owe this player, with time left.
@@ -22,10 +23,51 @@ local lastListBuild = 0
 local function Enabled() return ns.db and ns.db.frameIcons end
 local function Size() return (ns.db and ns.db.frameIconSize) or 22 end
 
--- Every Blizzard unit frame we know how to decorate, if it exists on this client.
+-- Group frames from other addons (ElvUI, Cell, VuhDo, Grid2, HealBot, Plexus...). They're found
+-- by what they are, not by name lists per addon: a button with a party or raid "unit"
+-- attribute that sits in a secure group header, or whose name says it's a group frame.
+-- Walking every frame isn't free, so this runs only when the group changes or every 30 s.
+local GROUP_NAMES = { "^ElvUF_Party", "^ElvUF_Raid", "^Vd%d", "^VuhDo", "^HealBot", "^Grid2", "^Grid",
+                      "^Cell", "^Plexus", "^SUFHeader", "^oUF_.*[Pp]arty", "^oUF_.*[Rr]aid", "^Lime", "^ShadowedUF" }
+local thirdParty, lastThirdScan, needThird = {}, 0, true
+local function InGroupHeader(f)
+    local p = f.GetParent and f:GetParent()
+    if not p or not p.GetAttribute then return false end
+    local ok, v = pcall(function()
+        return p:GetAttribute("showRaid") ~= nil or p:GetAttribute("showParty") ~= nil
+            or p:GetAttribute("groupFilter") ~= nil or p:GetAttribute("nameList") ~= nil
+    end)
+    return ok and v
+end
+local function ScanThirdParty(known)
+    wipe(thirdParty)
+    if not EnumerateFrames then return end
+    pcall(function()
+        local f = EnumerateFrames()
+        while f do
+            if not known[f] and f.GetObjectType and f:GetObjectType() == "Button" and f.GetAttribute then
+                local ok, u = pcall(f.GetAttribute, f, "unit")
+                if ok and ns.IsGroupUnit(u) then
+                    local name = f.GetName and f:GetName() or ""
+                    local match = name:find("^PallyPulse") == nil and InGroupHeader(f)
+                    if not match and name ~= "" and not name:find("^PallyPulse") then
+                        for _, pat in ipairs(GROUP_NAMES) do if name:find(pat) then match = true break end end
+                    end
+                    if match then thirdParty[#thirdParty + 1] = f end
+                end
+            end
+            f = EnumerateFrames(f)
+        end
+    end)
+    lastThirdScan = GetTime()
+end
+
+-- Every Blizzard unit frame we know how to decorate, if it exists on this client, plus HealKit's
+-- and other group frame addons' (above).
 local function BuildFrameList()
     wipe(frameList)
-    local function add(f) if f and f.GetObjectType then frameList[#frameList + 1] = f end end
+    local known = {}
+    local function add(f) if f and f.GetObjectType and not known[f] then known[f] = true; frameList[#frameList + 1] = f end end
     for i = 1, 5 do add(_G["CompactPartyFrameMember" .. i]) end
     for i = 1, 40 do add(_G["CompactRaidFrame" .. i]) end
     for g = 1, 8 do for m = 1, 5 do add(_G["CompactRaidGroup" .. g .. "Member" .. m]) end end
@@ -37,6 +79,9 @@ local function BuildFrameList()
     if type(hk) == "table" and type(hk.cells) == "table" then
         for _, b in ipairs(hk.cells) do if type(b) == "table" and not b.fake then add(b) end end
     end
+    local since = GetTime() - lastThirdScan
+    if (needThird and since > 2) or since > 30 then needThird = false; ScanThirdParty(known) end
+    for _, f in ipairs(thirdParty) do add(f) end
     lastListBuild = GetTime()
 end
 
@@ -255,6 +300,7 @@ driver:SetScript("OnEvent", function(_, event, unit)
         if ns.IsGroupUnit(unit) then changed[unit] = true end
     else
         lastListBuild = 0                -- frames may have been created or reassigned
+        needThird = true
         full = true
     end
 end)
@@ -274,6 +320,7 @@ end)
 
 -- /pulse frames: list which Blizzard frames were found, for troubleshooting.
 function ns.DebugFrames()
+    needThird, lastThirdScan = true, 0
     BuildFrameList()
     local n = 0
     for _, f in ipairs(frameList) do
