@@ -348,15 +348,19 @@ function ns.OathStatus()
         ns.auraMemory[memKey] = e
         return unit, e - now
     end
-    if not combat and target ~= Me() then
+    -- Out of combat with every aura readable, it's simply not there.
+    if not combat and not unsure and target ~= Me() then
         ns.auraMemory[memKey] = nil
         return unit, nil
     end
     if combat and mem then return unit, mem - now end
     local anyFound, anyE, anyUnsure = ScanOath(unit, "HELPFUL")
     if anyFound then return unit, anyE and (anyE - now) or mem and (mem - now) or math.huge end
-    if not combat then ns.auraMemory[memKey] = nil; return unit, nil end
-    if unsure or anyUnsure then return unit, math.huge end
+    local blind = unsure or anyUnsure
+    if not combat and not blind then ns.auraMemory[memKey] = nil; return unit, nil end
+    -- Auras hidden (combat, or battlegrounds even out of combat): trust your last cast.
+    if mem then return unit, mem - now end
+    if combat and blind then return unit, math.huge end
     return unit, nil
 end
 

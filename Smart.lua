@@ -69,12 +69,14 @@ function ns.Candidates()
                 spell = ns.OATH.name, unit = ounit, name = tname, key = "OATH",
                 icon = ns.OathIcon(), label = "Oath of Light", remaining = oleft,
             }
+            -- Oath put on yourself only because there's no tank: after everything else.
+            local fallback = tname == me and ns.db.oathAutoPick == me
             if not oleft then
                 stats.missing = stats.missing + 1
-                add(0, job)
+                add(fallback and 9e6 or 0, job)
             elseif oleft < ns.OATH.warn then
                 stats.expiring = stats.expiring + 1
-                add(2e6 + oleft, job)
+                add((fallback and 9e6 or 2e6) + oleft, job)
             end
         end
     end
