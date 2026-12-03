@@ -5,6 +5,7 @@
 - First-run quick start.
 - Other client languages: hand blessings, seals and ready check buffs.
 - MIT license.
+- Smart Buff: no more alternating with Oath of Light in battlegrounds; Oath on yourself (no tank) comes last.
 
 ## 1.4.4
 - Paladins without PallyPulse or PallyPower: their blessings are read off the players and filled into their row, and yours move off any blessing they already give.
