@@ -70,7 +70,7 @@ function ns.Candidates()
                 icon = ns.OathIcon(), label = "Oath of Light", remaining = oleft,
             }
             -- Oath put on yourself only because there's no tank: after everything else.
-            local fallback = tname == me and ns.db.oathAutoPick == me
+            local fallback = tname == me and (ns.db.oathAutoPick == me or #ns.FindTanks() == 0)
             if not oleft then
                 stats.missing = stats.missing + 1
                 add(fallback and 9e6 or 0, job)

@@ -357,7 +357,8 @@ function ns.OathStatus()
     local anyFound, anyE, anyUnsure = ScanOath(unit, "HELPFUL")
     if anyFound then return unit, anyE and (anyE - now) or mem and (mem - now) or math.huge end
     local blind = unsure or anyUnsure
-    if not combat and not blind then ns.auraMemory[memKey] = nil; return unit, nil end
+    -- On yourself the buff may never show to addons; a successful cast counts for its duration.
+    if not combat and not blind and target ~= Me() then ns.auraMemory[memKey] = nil; return unit, nil end
     -- Auras hidden (combat, or battlegrounds even out of combat): trust your last cast.
     if mem then return unit, mem - now end
     if combat and blind then return unit, math.huge end
