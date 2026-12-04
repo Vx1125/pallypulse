@@ -16,6 +16,8 @@ W.WAITING = "Interface\\RaidFrame\\ReadyCheck-Waiting"
 local BACKDROP_TEMPLATE = BackdropTemplateMixin and "BackdropTemplate" or nil
 
 function W.ClassColor(class)
+    -- class can be a hidden ("secret") value in combat and battlegrounds: can't be a table key
+    if not class or (ns.Readable and not ns.Readable(class)) then return 1, 1, 1 end
     local c = (CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[class]) or RAID_CLASS_COLORS[class]
     if c then return c.r, c.g, c.b end
     return 1, 1, 1

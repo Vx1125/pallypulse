@@ -1,5 +1,9 @@
 # PallyPulse
 
+## 1.4.6
+- Smart Buff: Oath of Light on yourself counts from your cast when its buff is hidden; comes last when there's no tank.
+- Fixed a Lua error in combat when a player's class was hidden.
+
 ## 1.4.5
 - Raid frame icons on ElvUI, Cell, VuhDo, Grid2, HealBot and similar frames.
 - First-run quick start.
