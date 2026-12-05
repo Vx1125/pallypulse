@@ -2,7 +2,7 @@
 
 ## 1.4.7
 - Oath of Light lasts 1 hour; warns at 5 minutes left.
-- Battlegrounds: blessings from paladins without an addon are picked up from the combat log.
+- Battlegrounds: blessings from paladins without an addon are looked up by name where the client allows it.
 - /pulse debug probe: which ways of reading buffs work where you are.
 
 ## 1.4.6

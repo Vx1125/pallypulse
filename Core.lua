@@ -953,35 +953,8 @@ end
 -- Last readable expiry per unit+blessing, so timers and "covered" status survive combat.
 ns.auraMemory = {}
 
--- Blessings other paladins put on group members, from the combat log: name -> key -> caster.
--- Covers paladins without an addon where auras can't be read (battlegrounds).
+-- Combat log tracking was tried for battlegrounds: Forever forbids addons from registering it.
 ns.seenSrc = {}
-do
-    local f = CreateFrame("Frame")
-    ns.cleuSeen = 0
-    local ok = pcall(f.RegisterEvent, f, "COMBAT_LOG_EVENT_UNFILTERED")
-    ns.cleuAvailable = ok
-    f:SetScript("OnEvent", function()
-        if not CombatLogGetCurrentEventInfo then return end
-        local ok2, _, sub, _, _, srcName, _, _, _, dstName, _, _, _, spellName = pcall(CombatLogGetCurrentEventInfo)
-        if not ok2 or not Readable(sub) or not Readable(spellName) then return end
-        if sub ~= "SPELL_AURA_APPLIED" and sub ~= "SPELL_AURA_REFRESH" and sub ~= "SPELL_AURA_REMOVED" then return end
-        local key = ns.NAME2KEY[spellName]
-        if not key then return end
-        ns.cleuSeen = ns.cleuSeen + 1
-        local dst, src = StripRealm(dstName), StripRealm(srcName)
-        if not dst or not UnitForName(dst) then return end
-        local memKey = dst .. "|" .. key
-        if sub == "SPELL_AURA_REMOVED" then
-            ns.auraMemory[memKey] = nil
-            if ns.seenSrc[dst] then ns.seenSrc[dst][key] = nil end
-        else
-            ns.auraMemory[memKey] = GetTime() + 3600
-            if src then ns.seenSrc[dst] = ns.seenSrc[dst] or {}; ns.seenSrc[dst][key] = src end
-        end
-        ns.dirty = true
-    end)
-end
 
 ns.SafeUnit, ns.Readable = SafeUnit, Readable
 
@@ -1431,7 +1404,6 @@ function ns.Debug(arg)
             try("by name " .. b.greater, function() return C_UnitAuras.GetAuraDataBySpellName(unit, b.greater, "HELPFUL") end)
             try("by name " .. b.single, function() return C_UnitAuras.GetAuraDataBySpellName(unit, b.single, "HELPFUL") end)
         end
-        ns.Print(("  combat log: registered=%s, blessings seen=%d"):format(tostring(ns.cleuAvailable), ns.cleuSeen or 0))
     else
         ns.Print(("you = '%s', paladins in group = %d, combat = %s"):format(tostring(me), #ns.paladins, tostring(InCombatLockdown())))
         local known = {}
