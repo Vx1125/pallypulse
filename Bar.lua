@@ -1001,7 +1001,8 @@ function ns.RefreshBar()
         if active then
             local need, total, target, lowest, missing = ns.ClassStatus(b.class, key)
             b.need, b.total, b.missing, b.lowest = need, total, missing, lowest
-            b.icon:SetTexture(ns.BY_KEY[key].icon or W.QUESTION)
+            local castSpell = ns.CastNames(key, b.class)
+            b.icon:SetTexture(ns.BlessIcon(key, castSpell) or W.QUESTION)
             local state = need == 0 and "ok" or (need == total and "all" or "need")
             W.SetSlotState(b, state, need, lowest)
             b.soon = lowest and lowest <= (ns.db.refresh or 0) or false

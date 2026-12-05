@@ -16,9 +16,9 @@ local ICON = "Interface\\Icons\\"
 -- greater     : class-wide blessing spell name
 -- icon        : fixed icon so we can draw other paladins' blessings too
 ns.BLESSINGS = {
-    { key = "MIGHT",      single = "Blessing of Might",      greater = "Greater Blessing of Might",      icon = ICON .. "Spell_Holy_FistOfJustice" },
-    { key = "WISDOM",     single = "Blessing of Wisdom",     greater = "Greater Blessing of Wisdom",     icon = ICON .. "Spell_Holy_SealOfWisdom" },
-    { key = "KINGS",      single = "Blessing of Kings",      greater = "Greater Blessing of Kings",      icon = ICON .. "Spell_Magic_MageArmor" },
+    { key = "MIGHT",      single = "Blessing of Might",      greater = "Greater Blessing of Might",      icon = ICON .. "Spell_Holy_FistOfJustice", greaterIcon = ICON .. "Spell_Holy_GreaterBlessingofKings" },
+    { key = "WISDOM",     single = "Blessing of Wisdom",     greater = "Greater Blessing of Wisdom",     icon = ICON .. "Spell_Holy_SealOfWisdom", greaterIcon = ICON .. "Spell_Holy_GreaterBlessingofWisdom" },
+    { key = "KINGS",      single = "Blessing of Kings",      greater = "Greater Blessing of Kings",      icon = ICON .. "Spell_Magic_MageArmor", greaterIcon = ICON .. "Spell_Magic_GreaterBlessingofKings" },
 }
 
 -- Rank-1 spell ids (same ids PallyPower uses): { single, greater }
@@ -29,6 +29,23 @@ local IDS = {
 }
 for _, b in ipairs(ns.BLESSINGS) do
     b.singleId, b.greaterId = IDS[b.key][1], IDS[b.key][2]
+end
+
+-- Icon for the spell you'll actually cast: the Greater icon for a Greater Blessing.
+-- The client's own texture is used when it has one.
+function ns.BlessIcon(key, spell)
+    local b = ns.BY_KEY[key]
+    if not b then return nil end
+    if not spell or spell ~= b.greater then return b.icon end
+    if not b.greaterTex then
+        local t
+        pcall(function()
+            if C_Spell and C_Spell.GetSpellTexture then t = C_Spell.GetSpellTexture(b.greaterId)
+            elseif GetSpellTexture then t = GetSpellTexture(b.greaterId) end
+        end)
+        b.greaterTex = t or b.greaterIcon
+    end
+    return b.greaterTex
 end
 
 ns.BY_KEY = {}      -- key -> blessing

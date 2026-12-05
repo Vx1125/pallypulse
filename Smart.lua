@@ -119,7 +119,7 @@ function ns.Candidates()
                     local hand = ns.HandActive(e.unit)
                     local job = {
                         spell = spell, unit = e.unit, name = e.name, key = key, class = class,
-                        greater = greater, icon = b.icon, remaining = left, label = label,
+                        greater = greater, icon = ns.BlessIcon(key, spell), remaining = left, label = label,
                     }
                     -- only when the normal blessing is actually gone (if both can coexist, nothing to do)
                     if not left and (hand or ns.RecentlyFreed(e.name)) then
@@ -478,7 +478,7 @@ function ns.CombatNext()
             local key = ns.NAME2KEY[spell]
             return {
                 spell = spell, unit = "target", name = ns.FullName("target") or "target",
-                icon = key and ns.BY_KEY[key].icon, label = spell:gsub("^Blessing of ", ""),
+                icon = key and ns.BlessIcon(key, spell), label = spell:gsub("^Blessing of ", ""),
                 combatRebless = true,
             }, 0
         end

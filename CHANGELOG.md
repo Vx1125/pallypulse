@@ -1,6 +1,7 @@
 # PallyPulse
 
 ## 1.4.6
+- Bar and Smart Buff show the Greater Blessing icon when the cast is a Greater Blessing.
 - Smart Buff: Oath of Light on yourself counts from your cast when its buff is hidden; comes last when there's no tank.
 - Fixed a Lua error in combat when a player's class was hidden.
 
