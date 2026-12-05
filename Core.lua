@@ -721,13 +721,13 @@ function ns.InferRows()
                 local count, best, bestN = {}, nil, 0
                 for _, e in ipairs(members) do
                     local found = ns.ScanBlessings(e.unit)
-                    local src = found and found._src
-                    if src then
-                        for key, who in pairs(src) do
-                            if who == pal then
-                                count[key] = (count[key] or 0) + 1
-                                if count[key] > bestN then best, bestN = key, count[key] end
-                            end
+                    local src = {}
+                    for key, who in pairs(ns.seenSrc[e.name] or {}) do src[key] = who end
+                    for key, who in pairs((found and found._src) or {}) do src[key] = who end
+                    for key, who in pairs(src) do
+                        if who == pal then
+                            count[key] = (count[key] or 0) + 1
+                            if count[key] > bestN then best, bestN = key, count[key] end
                         end
                     end
                 end
@@ -923,11 +923,65 @@ function ns.ScanBlessings(unit)
             end
         end
     end
+    -- Battlegrounds hide every aura from the index scan; asking for a blessing by name may
+    -- still work there. Each lookup is protected and skipped when the client lacks it.
+    local blind = found._hidden
+    for k in pairs(found) do if k ~= "_hidden" then blind = false end end
+    if blind then
+        local byName = C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName
+        if byName then
+            for _, b in ipairs(ns.BLESSINGS) do
+                for _, nm in ipairs({ b.greater, b.single }) do
+                    local ok, d = pcall(byName, unit, nm, "HELPFUL")
+                    if ok and type(d) == "table" then
+                        local e, su
+                        pcall(function() e, su = d.expirationTime, d.sourceUnit end)
+                        if not Readable(e) or not e then e = 0 end
+                        if not found[b.key] or e > found[b.key] then found[b.key] = e end
+                        if type(su) == "string" and Readable(su) then
+                            local who = FullName(su)
+                            if who then found._src = found._src or {}; found._src[b.key] = who end
+                        end
+                    end
+                end
+            end
+        end
+    end
     return found
 end
 
 -- Last readable expiry per unit+blessing, so timers and "covered" status survive combat.
 ns.auraMemory = {}
+
+-- Blessings other paladins put on group members, from the combat log: name -> key -> caster.
+-- Covers paladins without an addon where auras can't be read (battlegrounds).
+ns.seenSrc = {}
+do
+    local f = CreateFrame("Frame")
+    ns.cleuSeen = 0
+    local ok = pcall(f.RegisterEvent, f, "COMBAT_LOG_EVENT_UNFILTERED")
+    ns.cleuAvailable = ok
+    f:SetScript("OnEvent", function()
+        if not CombatLogGetCurrentEventInfo then return end
+        local ok2, _, sub, _, _, srcName, _, _, _, dstName, _, _, _, spellName = pcall(CombatLogGetCurrentEventInfo)
+        if not ok2 or not Readable(sub) or not Readable(spellName) then return end
+        if sub ~= "SPELL_AURA_APPLIED" and sub ~= "SPELL_AURA_REFRESH" and sub ~= "SPELL_AURA_REMOVED" then return end
+        local key = ns.NAME2KEY[spellName]
+        if not key then return end
+        ns.cleuSeen = ns.cleuSeen + 1
+        local dst, src = StripRealm(dstName), StripRealm(srcName)
+        if not dst or not UnitForName(dst) then return end
+        local memKey = dst .. "|" .. key
+        if sub == "SPELL_AURA_REMOVED" then
+            ns.auraMemory[memKey] = nil
+            if ns.seenSrc[dst] then ns.seenSrc[dst][key] = nil end
+        else
+            ns.auraMemory[memKey] = GetTime() + 3600
+            if src then ns.seenSrc[dst] = ns.seenSrc[dst] or {}; ns.seenSrc[dst][key] = src end
+        end
+        ns.dirty = true
+    end)
+end
 
 ns.SafeUnit, ns.Readable = SafeUnit, Readable
 
@@ -1360,6 +1414,24 @@ function ns.Debug(arg)
         if ns.DebugFrames then ns.DebugFrames() end
     elseif arg == "auras" then
         if ns.DebugAuras then ns.DebugAuras() end
+    elseif arg == "probe" then
+        -- which ways of reading blessings work here (for battlegrounds)
+        local unit = "player"
+        for _, e in ipairs(ns.roster) do if e.name ~= me then unit = e.unit break end end
+        local function try(label, fn)
+            local ok, v = pcall(fn)
+            local out = (not ok and "error") or (v == nil and "nil") or (not Readable(v) and "secret")
+                or (type(v) == "table" and "table") or tostring(v)
+            ns.Print(("  %s: %s"):format(label, out))
+        end
+        ns.Print(("Probe on %s (%s):"):format(unit, tostring(ns.SafeUnit(UnitName, unit, "?"))))
+        try("index 1", function() return C_UnitAuras.GetAuraDataByIndex(unit, 1, "HELPFUL") end)
+        try("UnitBuff 1", function() return (UnitBuff(unit, 1)) end)
+        for _, b in ipairs(ns.BLESSINGS) do
+            try("by name " .. b.greater, function() return C_UnitAuras.GetAuraDataBySpellName(unit, b.greater, "HELPFUL") end)
+            try("by name " .. b.single, function() return C_UnitAuras.GetAuraDataBySpellName(unit, b.single, "HELPFUL") end)
+        end
+        ns.Print(("  combat log: registered=%s, blessings seen=%d"):format(tostring(ns.cleuAvailable), ns.cleuSeen or 0))
     else
         ns.Print(("you = '%s', paladins in group = %d, combat = %s"):format(tostring(me), #ns.paladins, tostring(InCombatLockdown())))
         local known = {}

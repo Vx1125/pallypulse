@@ -1,5 +1,9 @@
 # PallyPulse
 
+## 1.4.7
+- Battlegrounds: blessings from paladins without an addon are picked up from the combat log.
+- /pulse debug probe: which ways of reading buffs work where you are.
+
 ## 1.4.6
 - Bar and Smart Buff show the Greater Blessing icon when the cast is a Greater Blessing.
 - Smart Buff: Oath of Light on yourself counts from your cast when its buff is hidden; comes last when there's no tank.
