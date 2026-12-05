@@ -140,8 +140,8 @@ ns.OATH = {
     id       = nil,   -- set once found on an English client (Forever's own talent)
     name     = "Oath of Light",
     icon     = ICON .. "Spell_Holy_HolyBolt",  -- fallback; replaced by the real spell icon at runtime if found
-    duration = 300,
-    warn     = 60,   -- seconds left before the bar starts warning
+    duration = 3600,
+    warn     = 300,  -- seconds left before the bar starts warning
 }
 
 ns.DEFAULTS = {

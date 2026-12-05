@@ -24,7 +24,7 @@ current when behaviour changes.
 ## WoW Forever facts that shape the code
 - Blessings last 1 hour. Salvation and Sanctuary are gone; Kings is baseline.
 - Greater Blessings are live and cost a Symbol of Kings (item 21177).
-- Oath of Light: Holy talent, 5 minutes, one target per paladin, boosts only that paladin's heals.
+- Oath of Light: Holy talent, 1 hour, one target per paladin, boosts only that paladin's heals.
 - A paladin can only have one blessing on a player: Freedom, Protection and Sacrifice replace it.
 - Group members' auras can be hidden ("secret") from addons around and during combat.
 - Protected (secure) code can't run UnitIsUnit, so it can't tell which group member is targeted.
@@ -38,7 +38,7 @@ Out of combat, live, each press re-picks (Candidates in Smart.lua), in this orde
 3. Oath of Light missing
 4. Re-bless after your Freedom / Protection / Sacrifice
 5. Missing blessings, yourself first, then class order
-6. Oath under 1 minute
+6. Oath under 5 minutes
 7. Expiring blessings (within the refresh window)
 
 Out of range and out of sight players are skipped. A cast only counts once

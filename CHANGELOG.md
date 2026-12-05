@@ -1,6 +1,7 @@
 # PallyPulse
 
 ## 1.4.7
+- Oath of Light lasts 1 hour; warns at 5 minutes left.
 - Battlegrounds: blessings from paladins without an addon are picked up from the combat log.
 - /pulse debug probe: which ways of reading buffs work where you are.
 
