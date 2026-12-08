@@ -1223,11 +1223,45 @@ function ns.ApplyBarFade()
     if bar:GetAlpha() ~= a then bar:SetAlpha(a) end
 end
 
+-- When the bar shows: solo, party, raid (options), or hidden with /pulse bar. A state driver
+-- does the showing and hiding, so it follows group changes in combat too. The Smart Buff key
+-- works while the bar is hidden. Test mode always shows it.
+local visPending
+function ns.ApplyBarVisibility()
+    if not bar then return end
+    if InCombatLockdown() then visPending = true return end
+    visPending = nil
+    local db = ns.db
+    local function v(on) return on and "show" or "hide" end
+    local cond
+    if ns.barOff then
+        cond = "hide"
+    elseif ns.preview or (db.showSolo ~= false and db.showParty ~= false and db.showRaid ~= false) then
+        cond = "show"
+    else
+        cond = ("[group:raid] %s; [group:party] %s; %s"):format(v(db.showRaid ~= false), v(db.showParty ~= false), v(db.showSolo ~= false))
+    end
+    if UnregisterStateDriver then UnregisterStateDriver(bar, "visibility") end
+    if cond == "show" then bar:Show()
+    elseif cond == "hide" then bar:Hide()
+    elseif RegisterStateDriver then RegisterStateDriver(bar, "visibility", cond) end
+    ns.dirty = true
+end
+
+do
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_ENTERING_WORLD")
+    f:RegisterEvent("PLAYER_REGEN_ENABLED")
+    f:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_ENTERING_WORLD" or visPending then ns.ApplyBarVisibility() end
+    end)
+end
+
 function ns.ToggleBar()
     if not bar then return end
-    if bar:IsShown() then
-        bar:Hide(); ns.Print("Bar hidden (/pulse bar)")
-    else
-        bar:Show(); ns.dirty = true
-    end
+    if InCombatLockdown() then return end
+    ns.barOff = bar:IsShown()
+    ns.ApplyBarVisibility()
+    if ns.barOff then ns.Print("Bar hidden (/pulse bar)")
+    elseif not bar:IsShown() then ns.Print("Bar hidden here: Options > Appearance > Show") end
 end

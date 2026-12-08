@@ -1,6 +1,7 @@
 # PallyPulse
 
 ## 1.4.7
+- Options > Appearance: show the bar solo, in a party, in a raid.
 - Oath of Light lasts 1 hour; warns at 5 minutes left.
 - Battlegrounds: blessings from paladins without an addon are looked up by name where the client allows it.
 - /pulse debug probe: which ways of reading buffs work where you are.

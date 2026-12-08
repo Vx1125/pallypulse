@@ -160,6 +160,9 @@ ns.DEFAULTS = {
     reagentWarn = 20,     -- warn under this many Symbols of Kings (0 = off)
     selfCastWarned = false,
     chatRequests = true,  -- answer "!bless" chat commands
+    showSolo = true,      -- bar shown solo / in a party / in a raid (battlegrounds are raids)
+    showParty = true,
+    showRaid = true,
     frameIcons = true,    -- big blessing icons on Blizzard's party / raid frames
     frameIconSize = 22,
     frameIconClick = true, -- click the blessing icon on a frame to cast it

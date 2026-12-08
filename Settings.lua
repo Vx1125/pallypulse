@@ -17,6 +17,7 @@ local PROFILE_KEYS = {
     "greaterMin", "reagentWarn", "rfReminder", "autoOath", "chatRequests", "compat", "readyCheck",
     "readyCheckRaid", "rcScale", "oathSound", "readyCheckSound", "alertSoundName", "font", "auraPrefer",
     "barMode", "rowHeight", "iconSize", "barAlpha", "barClassNames", "hideEmptyClasses",
+    "showSolo", "showParty", "showRaid",
 }
 local PREFIX = "PULSE1:"
 
@@ -245,6 +246,13 @@ function ns.BuildOptions(P, top)
     Section("Blessing Bar")
     Add(W.Check(current, "Lock bar", function() return ns.db.locked end, function(v) ns.db.locked = v end,
         "Stops the bar being dragged."))
+    local function ShowCheck(label, key, tip)
+        Add(W.Check(current, label, function() return ns.db[key] ~= false end,
+            function(v) ns.db[key] = v; ns.ApplyBarVisibility() end, tip))
+    end
+    ShowCheck("Show solo", "showSolo", "The Smart Buff key works while the bar is hidden.")
+    ShowCheck("Show in party", "showParty")
+    ShowCheck("Show in raid", "showRaid", "Battlegrounds count as raids.")
     Choice("Display", "barMode", { "standard", "compact", "action" }, { "Standard", "Compact", "Action only" }, "standard", nil,
         "Standard: a row per class. Compact: icons only. Action only: just the rows you still owe (fixed at the pull in combat).")
     Choice("Orientation", "barLayout", { "compact", "horizontal" }, { "Vertical", "Horizontal" }, "compact")

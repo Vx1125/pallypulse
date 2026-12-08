@@ -223,6 +223,7 @@ function ns.SetPreview(on)
     HookBar()
     ns.preview = on and true or false
     if ns.preview then Seed() else Cleanup() end
+    if ns.ApplyBarVisibility then ns.ApplyBarVisibility() end
     ns.ScanRoster()
     if ns.AutoOverrides then ns.AutoOverrides() end
     ns.dirty = true
