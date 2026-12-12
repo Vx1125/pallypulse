@@ -29,7 +29,7 @@ local function Size() return (ns.db and ns.db.frameIconSize) or 22 end
 -- Walking every frame isn't free, so this runs only when the group changes or every 30 s.
 local GROUP_NAMES = { "^ElvUF_Party", "^ElvUF_Raid", "^Vd%d", "^VuhDo", "^HealBot", "^Grid2", "^Grid",
                       "^Cell", "^Plexus", "^SUFHeader", "^oUF_.*[Pp]arty", "^oUF_.*[Rr]aid", "^Lime", "^ShadowedUF" }
-local thirdParty, lastThirdScan, needThird = {}, 0, true
+local thirdParty, lastThirdScan, needThird, lastRoster = {}, 0, true, 0
 local function InGroupHeader(f)
     local p = f.GetParent and f:GetParent()
     if not p or not p.GetAttribute then return false end
@@ -79,8 +79,13 @@ local function BuildFrameList()
     if type(hk) == "table" and type(hk.cells) == "table" then
         for _, b in ipairs(hk.cells) do if type(b) == "table" and not b.fake then add(b) end end
     end
-    local since = GetTime() - lastThirdScan
-    if (needThird and since > 2) or since > 30 then needThird = false; ScanThirdParty(known) end
+    -- Walking every frame is the costly part: only after the roster has been quiet for a few
+    -- seconds (not during a raid zoning in), at most every 10 s, and every 2 min otherwise.
+    local now = GetTime()
+    local since = now - lastThirdScan
+    if (needThird and since > 10 and now - lastRoster > 3) or since > 120 then
+        needThird = false; ScanThirdParty(known)
+    end
     for _, f in ipairs(thirdParty) do add(f) end
     lastListBuild = GetTime()
 end
@@ -300,7 +305,7 @@ driver:SetScript("OnEvent", function(_, event, unit)
         if ns.IsGroupUnit(unit) then changed[unit] = true end
     else
         lastListBuild = 0                -- frames may have been created or reassigned
-        needThird = true
+        needThird, lastRoster = true, GetTime()
         full = true
     end
 end)
@@ -320,7 +325,7 @@ end)
 
 -- /pulse frames: list which Blizzard frames were found, for troubleshooting.
 function ns.DebugFrames()
-    needThird, lastThirdScan = true, 0
+    needThird, lastThirdScan, lastRoster = true, -100, -100
     BuildFrameList()
     local n = 0
     for _, f in ipairs(frameList) do

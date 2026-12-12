@@ -128,6 +128,7 @@ end
 -- ---------------------------------------------------------------------------
 -- Incoming
 -- ---------------------------------------------------------------------------
+local selfPending
 local function MaySet(sender, name)
     if sender == name then return true end
     return ns.HasAuthority(ns.UnitForName(sender))
@@ -154,7 +155,10 @@ function ns.CompatReceive(prefix, text, channel, sender)
     if ns.NoteAddon then ns.NoteAddon(sender, "PallyPower") end
 
     if cmd == "REQ" then
-        ns.CompatSendSelf()
+        if not selfPending then
+            selfPending = true
+            C_Timer.After(1 + math.random() * 2, function() selfPending = nil; ns.CompatSendSelf() end)
+        end
 
     elseif cmd == "SELF" then
         local numbers, assign = text:match("^SELF ([0-9a-fn]*)@([0-9n]*)")

@@ -369,13 +369,17 @@ local function RunSyncHooks()
     for _, f in ipairs(ns.syncHooks) do pcall(f) end
 end
 
+local syncedPals = ""
 function ns.RequestSync()
+    syncedPals = table.concat(ns.paladins, ",")
     if ns.CompatRequest then ns.CompatRequest() end
     Send("Q")
     ns.BroadcastCaps()
     ns.BroadcastRow()
     RunSyncHooks()
 end
+
+function ns.SyncedPaladins() return syncedPals end
 
 function ns.SetAssignment(pal, class, key, broadcast)
     if key == "NONE" then key = nil end
@@ -405,15 +409,23 @@ function ns.ClassByHand(pal, class)
     return ns.db.classHand and ns.db.classHand[pal] and ns.db.classHand[pal][class] or false
 end
 
+local replyPending
 local function OnAddonMessage(prefix, text, channel, sender)
     if prefix ~= PREFIX then return end
     sender = StripRealm(Ambiguate(sender or "", "none"))
     if sender == Me() then return end
     local cmd, a, b, c, d = strsplit("|", text)
     if cmd == "Q" then
-        ns.BroadcastCaps()
-        ns.BroadcastRow()
-        RunSyncHooks()
+        -- several paladins may ask at once: answer once, a moment later, staggered
+        if not replyPending then
+            replyPending = true
+            C_Timer.After(1 + math.random() * 2, function()
+                replyPending = nil
+                ns.BroadcastCaps()
+                ns.BroadcastRow()
+                RunSyncHooks()
+            end)
+        end
     elseif cmd == "C" then
         local caps, oath, acaps = {}, false, {}
         for k in (a or ""):gmatch("[^,]+") do
@@ -1233,6 +1245,7 @@ function ns.PrefsFor(e)
     return ns.SpecPrefs(e.class, ns.SpecKey(e))
 end
 
+local rosterGen = 0
 core:SetScript("OnEvent", function(_, event, ...)
     if event == "ADDON_LOADED" then
         if (...) ~= ADDON then return end
@@ -1293,11 +1306,18 @@ core:SetScript("OnEvent", function(_, event, ...)
         ns.ScheduleAutoOath()
         ns.dirty = true
     elseif event == "GROUP_ROSTER_UPDATE" then
+        -- Fires over and over while a raid zones in: rescan now (cheap), the rest once it settles.
         ns.BeginScan()   -- unit tokens may now point at different players
         ns.ScanRoster()
-        ns.RequestSync()
-        ns.ScheduleAutoOath()   -- also fires when Main Tank markers change
-        if ns.OnAssignmentsChanged then ns.OnAssignmentsChanged() end
+        rosterGen = rosterGen + 1
+        local gen = rosterGen
+        C_Timer.After(2, function()
+            if gen ~= rosterGen then return end
+            -- only ask the group when the paladins changed
+            if table.concat(ns.paladins, ",") ~= ns.SyncedPaladins() then ns.RequestSync() end
+            ns.ScheduleAutoOath()   -- also fires when Main Tank markers change
+            if ns.OnAssignmentsChanged then ns.OnAssignmentsChanged() end
+        end)
     elseif event == "CHAT_MSG_ADDON" then
         if (...) == "PLPWR" then
             if ns.CompatReceive then ns.CompatReceive(...) end
