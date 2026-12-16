@@ -16,6 +16,8 @@ function CreateFrame()
     function f:SetAttribute(k,v) self.attr[k]=v end
     function f:GetAttribute(k) return self.attr[k] end
     function f:Execute() end
+    function f:Show() self.shown=true end
+    function f:Hide() self.shown=false end
     return f
 end
 function GetTime() return time end
@@ -125,10 +127,10 @@ check(self.attr["cq-on"] and self.attr["cq-n"]==1,"queue armed before combat")
 combat=true
 units.target="Cara"
 click()
-check(self.attr.type1==nil,"excluded friendly cannot receive fallback")
+check(self.attr.unit1~="target","excluded friendly is never the cast target; press goes to the queue")
 units.target="Other"
 click()
-check(self.attr.type1==nil,"unassigned stranger blocked")
+check(self.attr.unit1~="target","unassigned stranger is never the cast target")
 units.target="Bob"
 click()
 check(self.attr.spell1=="Blessing of Kings" and self.attr.unit1=="target","assigned friendly re-blessed")
@@ -145,10 +147,10 @@ check(ns.Readiness(member(2)).state=="unknown" and reads==0,"zero combat buff re
 events:OnEvent("UNIT_SPELLCAST_SENT","player","Cara","cast",1)
 check(ns.oath.Alice=="Bob","press alone does not change Oath")
 events:OnEvent("UNIT_SPELLCAST_SUCCEEDED","player","cast",1)
-check(ns.oath.Alice=="Cara" and ns.auraMemory["Cara|OATH"]==3700 and not ns.auraMemory["Bob|OATH"],"actual Oath recipient")
+check(ns.oath.Alice=="Bob" and ns.auraMemory["Cara|OATH"]==3700 and not ns.auraMemory["Bob|OATH"],"Oath timer follows the recipient; assignment unchanged")
 events:OnEvent("UNIT_SPELLCAST_SENT","player","Bob","failed",1)
 events:OnEvent("UNIT_SPELLCAST_SUCCEEDED","player","different",1)
-check(not ns.auraMemory["Bob|OATH"] and ns.oath.Alice=="Cara","cast GUID mismatch cannot redirect Oath")
+check(not ns.auraMemory["Bob|OATH"] and ns.oath.Alice=="Bob","cast GUID mismatch cannot redirect Oath")
 events:OnEvent("UNIT_SPELLCAST_SENT","player","Bob","greater",2)
 events:OnEvent("UNIT_SPELLCAST_SUCCEEDED","player","greater",2)
 check(ns.auraMemory["Bob|KINGS"] and not ns.auraMemory["Cara|KINGS"],"greater does not invent group coverage")
@@ -194,9 +196,11 @@ check(self.attr.type1==nil,"reused party token skipped")
 combat=false
 units.party1="Bob"
 ns.db.requests.Gone={"KINGS"}
+ns.db.requests.Back={"WISDOM"}
+ns.db.seen={Gone=os.time()-8*86400,Back=os.time()-3600}
 ns.db.override.Alice.Gone="KINGS"
 ns.PruneGroup()
-check(not ns.db.requests.Gone and ns.db.override.Alice.Gone=="KINGS","temporary requests expire, manual preference retained")
+check(not ns.db.requests.Gone and ns.db.requests.Back and ns.db.override.Alice.Gone=="KINGS","requests expire after a week away, manual preference retained")
 sent={}
 ns.BroadcastOverrides("Alice")
 check(not table.concat(sent):find("Gone"),"offline exceptions not broadcast")
@@ -242,5 +246,40 @@ do
     local remaining, status=ns.MemberRemaining(member(2),"KINGS")
     check(remaining==60 and status=="estimated","hidden post-combat aura remains estimated")
     ns.ScanBlessings=scan
+end
+-- Fixes after review (see CHATGPT_HANDOFF.md)
+do
+    ns.oath.Alice="Bob"
+    ns.auraMemory["Bob|OATH"]=nil
+    combat=true
+    events:OnEvent("UNIT_SPELLCAST_SUCCEEDED","player","hidden",1)
+    check(ns.auraMemory["Bob|OATH"]==time+3600 and ns.oath.Alice=="Bob","hidden-name Oath credits the assigned target")
+    combat=false
+    local inRange=ns.InRange
+    ns.InRange=function() return true end
+    ns.auraMemory["Cara|KINGS"]=nil
+    events:OnEvent("UNIT_SPELLCAST_SENT","player","Bob","g2",2)
+    events:OnEvent("UNIT_SPELLCAST_SUCCEEDED","player","g2",2)
+    check(ns.auraMemory["Cara|KINGS"],"greater counts class members confirmed in range")
+    ns.InRange=inRange
+    local inGroup=IsInGroup
+    IsInGroup=function() return false end
+    ns.db.requests.Back={"WISDOM"}
+    ns.db.seen.Back=os.time()-30*86400
+    ns.PruneGroup()
+    check(ns.db.requests.Back,"leaving the group prunes nothing")
+    IsInGroup=inGroup
+    ns.db.override.Alice={Bob="WISDOM"}
+    sent={}
+    ns.BroadcastOverrides("Alice")
+    local first=#sent
+    sent={}
+    ns.BroadcastOverrides("Alice")
+    check(first>0 and #sent==0,"unchanged snapshot is not resent")
+    ns.BroadcastOverrides("Alice",true)
+    check(#sent==first,"sync reply resends the full snapshot")
+    sent={}
+    ns.SetOverride("Alice","Cara","KINGS",true)
+    check(#sent==1 and sent[1]=="P|Alice|Cara|KINGS","one cell sends one message")
 end
 print(count.." checks passed")

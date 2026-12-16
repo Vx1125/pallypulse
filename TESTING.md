@@ -19,8 +19,8 @@ This is an unreleased build based on 1.4.7. Keep VERSION unchanged until the rel
 | Two clients on this build | Set, change and remove an exception. Sync, Clear All and compare both screens. Retry with one PallyPower user. Check for incomplete sync warnings. |
 | Right-click a duplicate warning | Only safe unlocked rows change. Click normally to highlight. |
 | Two paladins and two marked tanks | Preassigned tanks stay covered. Empty Oath assignments prefer the free tank. |
-| Mouseover Oath | Failed casts do not redirect the assignment. A successful cast follows the recipient when Forever supplies a readable name. An unreadable recipient has no invented timer. |
-| Pull with two unbuffed players | Enable /pulse debug trace. Target an enemy and press Smart Buff once per GCD. Verify prepared actions, then select an assigned friendly, an excluded friendly and an outsider. Excluded and unmatched targets must receive nothing. |
+| Mouseover Oath | The mouseover key and Shift-click pick the Oath target (as in 1.4.7). Any other Oath cast moves the timer, never the assignment. In combat a hidden name credits the assigned target. |
+| Pull with two unbuffed players | Enable /pulse debug trace. Target an enemy and press Smart Buff once per GCD. Verify prepared actions, then select an assigned friendly, an excluded friendly and an outsider. An excluded or unmatched friendly target is never cast on; the press goes to the next queued player. |
 | Death, rez, Freedom, zoning, range change or raid reorder | Combat timers are estimates. Check that stale targets are skipped where identity is readable. Confirm a fresh scan and recovery after combat. Verify Shift-click and Alt separately. |
 | Turn off Refresh Oath when idle | Empty queue does nothing. Right-click still casts assigned Oath. |
 | Raid performance | Compare /pulse debug cpu before and after zoning, group sync, repeated window opens and multi-pull combat. Check /pulse debug probe outside combat only. |
@@ -68,3 +68,7 @@ Check combat entry and exit for blocked actions or unexpected frame changes.
   flash, a two-second hold, then a fade. Hover or lose coverage to restore.
 - Pull with a partial queue. Check that the bar stays visible and that the
   flyout marks estimates with ~ and unknowns with ?. Check again after combat.
+
+## Sync queue
+
+Addon messages now leave through a rate-limited queue (Core.lua `Send`). Test a 20+ player raid: Auto-assign, then check the other client shows no "Sync incomplete" and matches within about 30 seconds. A single exception click sends one message.

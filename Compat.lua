@@ -149,7 +149,7 @@ end
 function ns.CompatReceive(prefix, text, channel, sender)
     if not Enabled() or prefix ~= PP or not text then return end
     sender = ns.StripRealm(Ambiguate(sender or "", "none"))
-    if not sender or sender == ns.Me() or not ns.UnitForName(sender) then return end
+    if not sender or sender == ns.Me() then return end
 
     if ns.nativePeers[sender] then return end
     local cmd = text:match("^(%S+)")

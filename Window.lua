@@ -284,10 +284,9 @@ local function BuildTitle()
     win.testBtn.keepColor = true
     local ready = W.Command(tb, "Buff check", 98, 23, function() ns.ToggleReadyCheck() end)
     ready:SetPoint("RIGHT", win.testBtn, "LEFT", -6, 0)
-    W.Tip(ready, function(t) t:AddLine("Inspect raid buffs outside combat. Does not start a group ready check.", 1, .82, 0, true) end)
     W.Tip(win.testBtn, function(t)
         t:AddLine("Test mode", 1, 1, 1)
-        t:AddLine("Temporary raid assignments. Smart Buff and group sync pause during the preview.", 0.7, 0.7, 0.7, true)
+        t:AddLine("Fake raid. Nothing is cast, sent or saved.", 0.7, 0.7, 0.7, true)
     end)
     W.MakeDraggable(win, tb, "win", false)
     W.Decorate(function(p, name)
@@ -377,7 +376,9 @@ local function BuildBlessings(P)
         b:SetScript("OnClick", click)
         b:SetScript("OnEnter", function(self)
             h:SetTextColor(unpack(S.gold))
-            GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:AddLine(tip, 1, .82, 0, true); GameTooltip:Show()
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            if type(tip) == "function" then tip(GameTooltip) else GameTooltip:AddLine(tip, 1, .82, 0, true) end
+            GameTooltip:Show()
         end)
         b:SetScript("OnLeave", function() h:SetTextColor(unpack(S.dim)); GameTooltip:Hide() end)
         function b:Update(text, have, total, unknown)
@@ -391,22 +392,21 @@ local function BuildBlessings(P)
     end
     P.mine = metric(1, "Your blessings", function()
         needsOnly = not InCombatLockdown(); ShowTab("players")
-    end, "See who needs your blessing or a refresh.")
+    end, "Click: Missing or expiring")
     P.raid = metric(2, "Group coverage", function() needsOnly = false; ShowTab("players") end,
-        "View every player and their assigned blessings.")
-    P.tanks = metric(3, "Oath assignments", function()
-        if not InCombatLockdown() then
-            local missing = {}
-            for _, tank in ipairs(ns.FindTanks()) do
-                local assigned = false
-                for _, pal in ipairs(ns.paladins) do
-                    if ns.oath[pal] == tank and ns.oathCap[pal] ~= false then assigned = true break end
-                end
-                if not assigned then missing[#missing+1] = tank end
+        "Click: all players")
+    P.tanks = metric(3, "Oath assignments", nil, function(t)
+        local missing = {}
+        for _, tank in ipairs(ns.FindTanks()) do
+            local assigned = false
+            for _, pal in ipairs(ns.paladins) do
+                if ns.oath[pal] == tank and ns.oathCap[pal] ~= false then assigned = true break end
             end
-            ns.Print(#missing > 0 and ("Unassigned tanks — " .. table.concat(missing, ", ")) or "No unassigned tanks.")
+            if not assigned then missing[#missing + 1] = ns.FirstName(tank) end
         end
-    end, "Click to list tanks without an Oath assignment. This tracks assignments, not active buffs.")
+        if #missing == 0 then t:AddLine("All tanks assigned", unpack(S.good))
+        else t:AddLine("No Oath: " .. table.concat(missing, ", "), unpack(S.warn)) end
+    end)
     local label = W.Heading(P, 12)
     label:SetPoint("TOPLEFT", PAD, -(HEADS_Y + 10)); label:SetText("Paladins")
     P.heads = {}
@@ -669,7 +669,7 @@ local function BuildBlessings(P)
         end
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("Several paladins give the same blessing, so the class is missing another.", 0.8, 0.8, 0.8, true)
-        GameTooltip:AddLine("Click to highlight • Right-click to fix unlocked duplicates", 1, 0.82, 0, true)
+        GameTooltip:AddLine("Click: highlight   Right-click: fix", 0.6, 0.6, 0.6)
         GameTooltip:Show()
     end)
     sb:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -705,7 +705,7 @@ local function BuildBlessings(P)
     P.fix = W.Command(P, "Fix duplicates", 110, 22, function() ns.RepairConflicts() end)
     P.fix:SetPoint("BOTTOMRIGHT", -PAD, 39)
     W.Tip(P.fix, function(t)
-        t:AddLine("Reassign unlocked duplicates when every player keeps their current coverage.", 1, .82, 0, true)
+        t:AddLine("Swap unlocked duplicates. No one loses a blessing.", 1, .82, 0, true)
     end)
 
     local auto = W.Command(P, "Auto-assign", 96, 24, function() ns.AutoAssign() end)
@@ -731,8 +731,7 @@ local function BuildBlessings(P)
         C_Timer.After(3, function() self:SetText("Sync"); self:Enable() end)
     end)
     W.Tip(sync, function(t)
-        t:AddLine(ns.preview and "Sync is paused in test mode." or
-            (IsInGroup() and "Request current assignments from the group." or "Join a group to sync."), 1, .82, 0, true)
+        t:AddLine(ns.preview and "Test mode" or (IsInGroup() and "Sync" or "Not in a group."), 1, .82, 0, true)
     end)
     sync:SetPoint("RIGHT", announce, "LEFT", -2, 0)
     W.Tip(auto, function(t)
@@ -751,9 +750,9 @@ local function RefreshBlessings(P)
         end
     end
     local blind = InCombatLockdown()
-    P.mine:Update(blind and "Unverified" or (owed == 0 and "None assigned" or
+    P.mine:Update(blind and "In combat" or (owed == 0 and "None assigned" or
         (done == owed and "All current" or (owed-done) .. " to buff")), done, owed, blind or owed == 0)
-    P.raid:Update(blind and "Unverified" or ("%d / %d ready"):format(sum.buffed, sum.eligible),
+    P.raid:Update(blind and "In combat" or ("%d / %d ready"):format(sum.buffed, sum.eligible),
         sum.buffed, sum.eligible, blind or sum.eligible == 0)
     local tanks, targets, n = ns.FindTanks(), {}, 0
     for _, pal in ipairs(ns.paladins) do
@@ -1011,7 +1010,7 @@ local function BuildPlayers(P)
     end)
     P.note = W.Text(P, 11, S.dim)
     P.note:SetWidth(WIDTH - PAD * 2)
-    P.note:SetText("Click a blessing to set an exception. Right-click to restore the class choice.")
+    P.note:SetText("")
 end
 
 -- Sort rank: what you need to do first.
@@ -1059,11 +1058,11 @@ local function RefreshPlayers(P)
     -- same counts as the Ready Check
     P.summary:SetText(("%d players  ·  %s%d|r Buffed  ·  %s%d|r Missing  ·  %s%d|r Unavailable"):format(
         #items, W.Hex(unpack(S.good)), nOk, W.Hex(unpack(nNeed > 0 and S.bad or S.dim)), nNeed, W.Hex(unpack(S.off)), nOff))
-    if InCombatLockdown() then P.summary:SetText("Combat   •   Estimated timers only. Coverage updates after combat.") end
+    if InCombatLockdown() then P.summary:SetText("In combat") end
     P.filter:SetText(needsOnly and "Show all" or "Needs my buff")
     P.filter:SetShown(not InCombatLockdown())
     if needsOnly and not InCombatLockdown() then
-        P.summary:SetText(#items == 0 and "No outstanding blessings" or ("%d need your blessing or a refresh"):format(#items))
+        P.summary:SetText(#items == 0 and "All buffed" or ("%d Missing or expiring"):format(#items))
     end
     for _, h in ipairs(P.heads) do
         if h.sort then
@@ -1127,7 +1126,7 @@ local function RefreshPlayers(P)
         -- Raid Status: every paladin's blessings
         if not rd.here then r.raid:SetText("-"); r.raid:SetTextColor(unpack(S.off))
         elseif rd.state == "unknown" then
-            r.raid:SetText("Unverified"); r.raid:SetTextColor(unpack(S.warn))
+            r.raid:SetText("?"); r.raid:SetTextColor(unpack(S.warn))
         elseif rd.state == "need" then
             r.raid:SetText("Incomplete"); r.raid:SetTextColor(unpack(rd.others and S.other or S.bad))
         else
@@ -1259,7 +1258,7 @@ local function Build()
         end
         if tick < 2 then return end
         tick = 0
-        if current ~= "options" then ns.BeginScan(); ns.RefreshWindow() end
+        if current ~= "options" then ns.RefreshWindow() end   -- the bar refresh already rescans
     end)
     win:SetScript("OnHide", function() ns.HideMenus() end)
     W.RestorePos(win, "win", { "CENTER", "CENTER", 0, 60 })

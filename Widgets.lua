@@ -428,7 +428,6 @@ function W.KeyBind(parent, label, command, tip)
         local owner = GetBindingAction and GetBindingAction(chord)
         if owner and owner ~= "" and owner ~= command then
             if f.onBinding then f.onBinding("Key already in use. Try another key.", S.warn) end
-            ns.Print(chord .. " is already bound. Choose a free key or change it in Key Bindings.")
             Stop()
             return
         end

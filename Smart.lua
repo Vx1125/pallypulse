@@ -274,7 +274,7 @@ function ns.ArmCombatQueue(prepared, casts)
     put("castdown", castDown and true or false)
 
     -- Omit unassigned players. Only an exact, positive match may re-bless.
-    local rn = 0
+    local rn, distinct, nDistinct, onlySpell, byClass = 0, {}, 0, nil, {}
     for _, e in ipairs(ns.roster) do
         local key = ns.KeyFor(ns.Me(), e)
         if key and ns.BY_KEY[key] then
@@ -287,10 +287,16 @@ function ns.ArmCombatQueue(prepared, casts)
                 put("rb-s" .. rn, single)
                 put("rb-g" .. rn, ns.SafeUnit(UnitGUID, e.unit, nil))
                 put("rb-nm" .. rn, e.name)
+                if not distinct[single] then distinct[single] = true; nDistinct = nDistinct + 1; onlySpell = single end
+                if byClass[e.class] == nil then byClass[e.class] = single
+                elseif byClass[e.class] ~= single then byClass[e.class] = false end
             end
         end
     end
     put("rb-n", rn)
+    -- Fallbacks for clients whose protected code can't identify the target.
+    for _, c in ipairs(ns.CLASSES) do put("rc-" .. c, byClass[c] or nil) end
+    put("rb-one", nDistinct == 1 and onlySpell or nil)
     local ou = btn:GetAttribute("oath-u")
     put("oath-g", ou and ns.SafeUnit(UnitGUID, ou, nil))
     put("oath-name", ou and ns.oath[ns.Me()])
@@ -312,8 +318,11 @@ local SNIPPET = [=[
 
     -- 1. A friendly target: cast the blessing you're assigned to give *them*
     --    (target yourself to re-bless yourself, e.g. after Freedom).
+    -- An exact match re-blesses the target. With no match the press falls through to the
+    -- queue, which casts on a queued group member, never on the unmatched target.
     if SecureCmdOptionParse("[@target,help,nodead] 1") then
         local s
+        local exact = UnitGUID or UnitName or UnitIsUnit
         for k = 1, self:GetAttribute("rb-n") or 0 do
             local u = self:GetAttribute("rb-u" .. k)
             local g = self:GetAttribute("rb-g" .. k)
@@ -327,14 +336,21 @@ local SNIPPET = [=[
             end
             if match then s = self:GetAttribute("rb-s" .. k) break end
         end
+        -- No identity function in protected code: fall back to the class's single blessing,
+        -- or the one blessing you give everyone (the 1.4.7 behaviour).
+        if not s and not exact then
+            if UnitClass then
+                local _, c = UnitClass("target")
+                if c then s = self:GetAttribute("rc-" .. c) end
+            end
+            if not s then s = self:GetAttribute("rb-one") end
+        end
         if s then
             self:SetAttribute("type1", "spell")
             self:SetAttribute("spell1", s)
             self:SetAttribute("unit1", "target")
-        else
-            self:SetAttribute("type1", nil)
+            return
         end
-        return
     end
 
     -- 2. No friendly target (e.g. you're targeting a mob): anyone missing a blessing at the pull.
@@ -470,6 +486,13 @@ function ns.CombatNext()
                 end
             end
         end
+        if not spell and ns.reblessExact == false then
+            if ns.reblessHow ~= "one" then
+                local c = ns.SafeUnit(function(u) return select(2, UnitClass(u)) end, "target", nil)
+                if c then spell = btn:GetAttribute("rc-" .. c) end
+            end
+            if not spell then spell = btn:GetAttribute("rb-one") end
+        end
         if spell then
             local key = ns.NAME2KEY[spell]
             return {
@@ -478,7 +501,7 @@ function ns.CombatNext()
                 combatRebless = true,
             }, 0
         end
-        return "blocked", 0
+        -- no match: the press falls through to the queue, same as the snippet
     end
     local cur, last = btn:GetAttribute("cq-cur"), btn:GetAttribute("cq-t")
     if cur and last and GetTime() - last < 1.5 then i = cur end
@@ -561,31 +584,49 @@ watcher:SetScript("OnEvent", function(_, event, unit, a2, a3, a4)
         -- you just cast it, so you know it
         local mine = ns.caps[ns.Me()]
         if mine and not mine[bkey] then mine[bkey] = true; ns.BroadcastCaps() end
-        -- A greater cast only proves the primary target. Other recipients must be observed.
+        -- Who it went to: the SENT target, else a player-list click, else the Smart Buff job.
         local te = recipient
-        if not sent and flyCast and GetTime() - flyCast.t < 2 then te = Recipient(flyCast.name) end
+        if not te and not sent and flyCast and GetTime() - flyCast.t < 2 then te = Recipient(flyCast.name) end
+        if not te and pending and pending.job.spell == name and GetTime() - pending.t < 2 then
+            te = Recipient(pending.job.name)
+        end
         flyCast = nil
-        if te and ns.Eligible(te) then
-            ns.auraMemory[te.name .. "|" .. bkey] = GetTime() + 3600
-            ns.handCast[te.name] = nil
-            MarkCast(te.name, bkey)
-            ns.InvalidateScan(te.unit)
+        if te then
+            -- A Greater Blessing covers class members confirmed in range. Counting them stops a
+            -- recast loop where auras are hidden (battlegrounds).
+            local list = { te }
+            local b = ns.BY_KEY[bkey]
+            if name == b.greater and ns.byClass[te.class] then
+                list = {}
+                for _, e in ipairs(ns.byClass[te.class]) do
+                    if e == te or (ns.Eligible(e) and ns.InRange(b.single, e.unit) == true) then
+                        list[#list + 1] = e
+                    end
+                end
+            end
+            local exp = GetTime() + 3600
+            for _, e in ipairs(list) do
+                ns.auraMemory[e.name .. "|" .. bkey] = exp
+                ns.handCast[e.name] = nil
+                MarkCast(e.name, bkey)
+                ns.InvalidateScan(e.unit)
+            end
         end
     end
 
     if name == ns.OATH.name then
-        -- Only one Oath can be ours. Never transfer the timer to an intended target.
-        for k in pairs(ns.auraMemory) do
-            if k:sub(-5) == "|OATH" then ns.auraMemory[k] = nil end
-        end
-        if recipient then
-            local target = recipient.name
+        -- Readable recipient: only one Oath can be ours, so it moves there. Hidden name (combat):
+        -- credit your assigned target, as 1.4.7 did. The assignment itself never changes here;
+        -- Shift-click and the mouseover key pick a new target on purpose.
+        local target = recipient and recipient.name or (not sent and ns.oath[ns.Me()]) or nil
+        if target then
+            if recipient then
+                for k in pairs(ns.auraMemory) do
+                    if k:sub(-5) == "|OATH" then ns.auraMemory[k] = nil end
+                end
+            end
             ns.auraMemory[target .. "|OATH"] = GetTime() + ns.OATH.duration
             MarkCast(target, "OATH")
-            if target ~= ns.oath[ns.Me()] then
-                ns.db.oathAutoPick = nil
-                ns.SetOath(ns.Me(), target, true)
-            end
         end
     end
 
@@ -594,7 +635,7 @@ watcher:SetScript("OnEvent", function(_, event, unit, a2, a3, a4)
     local job = pending.job
     if name ~= job.spell then return end
     pending = nil
-    if not bkey and name ~= ns.OATH.name then MarkCast(job.name, job.key) end
+    MarkCast(job.name, job.key)
     if C_Timer and C_Timer.After then
         C_Timer.After(0.3, function() ns.dirty = true; ns.QueueSmart() end)
     end

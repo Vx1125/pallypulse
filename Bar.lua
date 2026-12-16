@@ -62,6 +62,23 @@ local function OathMacro()
     return "/cast [@mouseover,help,nodead][@target,help,nodead][@player] " .. n
 end
 
+function ns.PickOathFromCast()
+    local me = ns.Me()
+    local function ok(u)
+        local r = false
+        pcall(function()
+            r = UnitExists(u) and UnitCanAssist("player", u) and not UnitIsDeadOrGhost(u)
+                and (UnitIsUnit(u, "player") or UnitInParty(u) or UnitInRaid(u)) and true or false
+        end)
+        return r
+    end
+    local unit = (ok("mouseover") and "mouseover") or (ok("target") and "target") or "player"
+    local name = ns.FullName(unit)
+    if not name or not ns.Readable(name) then return end
+    ns.db.oathAutoPick = nil          -- hand-picked: automatic Oath leaves it alone
+    if name ~= ns.oath[me] then ns.SetOath(me, name, true) end
+end
+
 -- Alert sounds to pick from in Options: six game sounds, plus any sounds other installed
 -- addons share through LibSharedMedia (Details, WeakAuras, DBM, BigWigs...). PallyPulse
 -- doesn't ship the library; it only uses it when another addon has loaded it.
@@ -234,7 +251,7 @@ local function BuildSmart()
         GameTooltip:AddDoubleLine("Next Blessing", key or "", S.gold[1], S.gold[2], S.gold[3], 0.6, 0.6, 0.6)
         local job, me = self.job, ns.Me()
         if InCombatLockdown() then
-            GameTooltip:AddLine("Pre-pull queue • Buffs unreadable in combat", unpack(S.warn))
+            GameTooltip:AddLine("Pre-pull queue", unpack(S.warn))
             local cn = self.cnext
             if type(cn) == "table" then
                 local r, g, b = 1, 1, 1
@@ -324,7 +341,7 @@ local function BuildMinis()
                 local cname = LOCALIZED_CLASS_NAMES_MALE[self.class] or self.class
                 GameTooltip:AddDoubleLine(bl, cname, 1, 1, 1, W.ClassColor(self.class))
                 if InCombatLockdown() then
-                    GameTooltip:AddLine("~ Estimated   ? Unknown until combat ends", unpack(S.warn))
+                    GameTooltip:AddLine("~ estimated   ? unknown", unpack(S.warn))
                 elseif (self.need or 0) == 0 then
                     GameTooltip:AddLine("All buffed", unpack(S.good))
                 else
@@ -356,6 +373,12 @@ local function BuildMinis()
     local o = CreateFrame("Button", "PallyPulseOathBtn", bar, SECURE)
     W.IconSlot(o, MINI)
     o:RegisterForClicks("AnyDown", "AnyUp")
+    -- Shift-click picks the Oath target on purpose (mouseover, target, or you).
+    o:HookScript("PostClick", function(_, button, down)
+        if IsShiftKeyDown() and (down == nil or down == (GetCVarBool and GetCVarBool("ActionButtonUseKeyDown"))) then
+            ns.PickOathFromCast()
+        end
+    end)
     o.strip:SetColorTexture(S.paladin[1], S.paladin[2], S.paladin[3], 1)
     AddStat(o)
     o:SetScript("OnEnter", function(self)
@@ -758,7 +781,7 @@ function ns.BuildBar()
     ot:RegisterForClicks(down and "AnyDown" or "AnyUp")
     ot:SetAttribute("type", "macro")
     ot:SetAttribute("macrotext", OathMacro())
-    -- The successful cast event records the recipient, never a click attempt.
+    ot:SetScript("PostClick", function() ns.PickOathFromCast() end)
 
     bar.menuBtn = SmallIconButton(bar, "menu")
     bar.menuBtn:SetPoint("TOPRIGHT", -5, -5)
@@ -1178,7 +1201,7 @@ function ns.RefreshBar()
         bar.line1:SetText(("Oath  %s%s|r"):format(W.Hex(r, g, b), ns.FirstName(ns.oath[me] or "?")))
         bar.line1:SetTextColor(unpack(S.paladin))
         if not oleft then
-            bar.line2:SetText("Unverified"); bar.line2:SetTextColor(unpack(S.bad))
+            bar.line2:SetText("Expired"); bar.line2:SetTextColor(unpack(S.bad))
         elseif oleft < ns.OATH.warn then
             bar.line2:SetText("~" .. W.FormatTime(oleft)); bar.line2:SetTextColor(unpack(S.warn))
         else
@@ -1257,9 +1280,9 @@ function ns.RefreshBar()
         s.flash:Stop(); s.finish:Hide()
     end
     if not combat and not ns.preview and not job and not bar.idle and stats and stats.far == 0 then
-        bar.line1:SetText(stats.uncertain and "Unverified" or "No blessings due")
+        bar.line1:SetText(stats.uncertain and "Checking" or "No blessings due")
         bar.line1:SetTextColor(unpack(S.dim))
-        bar.line2:SetText(stats.uncertain and "Waiting for a scan" or "")
+        bar.line2:SetText("")
     end
 
     do
@@ -1329,7 +1352,7 @@ function ns.RefreshBar()
             elseif cnext == "oath" then
                 local frozen = s:GetAttribute("oath-name")
                 title = "Oath  •  " .. ns.FirstName(frozen or "?")
-                detail = frozen == ns.oath[me] and oleft and ("Estimated  " .. W.FormatTime(oleft)) or "Coverage unknown"
+                detail = frozen == ns.oath[me] and oleft and ("Estimated  " .. W.FormatTime(oleft)) or "Expired"
             else
                 title = cnext == "blocked" and "No assignment" or "In combat"
                 color = S.dim
@@ -1342,8 +1365,8 @@ function ns.RefreshBar()
             if stats.far > 0 then detail = detail .. "  •  " .. stats.far .. " far" end
         elseif stats and stats.far > 0 then color = S.warn
         elseif bar.idle then
-            title, color = "Buffs current", S.good
-            if ounit and ns.db.idleOath ~= false then detail = "Next press refreshes Oath" end
+            title, color = "All buffed", S.good
+            if ounit and ns.db.idleOath ~= false then detail = "Next: Oath" end
         else color = S.dim; s.check:Hide() end
         if combat and type(cnext) ~= "table" and cnext ~= "oath" then
             s.stat:SetColorTexture(unpack(S.dim))

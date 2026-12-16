@@ -250,14 +250,51 @@ end
 -- ---------------------------------------------------------------------------
 -- Comm
 -- ---------------------------------------------------------------------------
-local function Send(msg, target)
-    if ns.preview then return end
-    if target then
-        if SendAddon then SendAddon(PREFIX, msg, "WHISPER", target) end
-        return
+-- Outgoing messages go through a small queue. The server drops addon messages sent faster
+-- than its rate limit (a burst of about 10, then about 1 per second per prefix), and a lost
+-- message would leave a snapshot incomplete on every other client.
+local outQ, BURST, burst, nextSend = {}, 8, 8, 0
+local sendFrame = CreateFrame("Frame")
+local function Sent(r)
+    if r == nil or r == true or r == 0 then return true end
+    local E = Enum and Enum.SendAddonMessageResult
+    return E and r == E.Success or false
+end
+local function Throttled(r)
+    local E = Enum and Enum.SendAddonMessageResult
+    return E and (r == E.AddonMessageThrottle or r == E.ChannelThrottle or r == E.GeneralError) or false
+end
+local function Flush(_, dt)
+    if burst < BURST then burst = math.min(BURST, burst + (dt or 0)) end
+    local now = GetTime()
+    while outQ[1] and burst >= 1 and now >= nextSend do
+        local m = outQ[1]
+        local chan = m.target and "WHISPER" or GroupChannel()
+        if not chan or not SendAddon then table.remove(outQ, 1)
+        else
+            local ok, r = pcall(SendAddon, PREFIX, m.msg, chan, m.target)
+            if not ok or Sent(r) or not Throttled(r) or m.tries >= 6 then
+                table.remove(outQ, 1); burst = burst - 1
+            else
+                m.tries = m.tries + 1; nextSend = now + 1; burst = 0
+            end
+        end
     end
-    local chan = GroupChannel()
-    if chan and SendAddon then SendAddon(PREFIX, msg, chan) end
+    if not outQ[1] then sendFrame:Hide() end
+end
+sendFrame:SetScript("OnUpdate", Flush)
+sendFrame:Hide()
+
+-- Drop queued messages with this tag (a newer snapshot replaces one still waiting).
+function ns.DropQueued(tag)
+    for i = #outQ, 1, -1 do if outQ[i].tag == tag then table.remove(outQ, i) end end
+end
+
+local function Send(msg, target, tag)
+    if ns.preview or not SendAddon then return end
+    outQ[#outQ + 1] = { msg = msg, target = target, tag = tag, tries = 0 }
+    sendFrame:Show()
+    Flush(nil, 0)
 end
 ns.Send = Send
 
@@ -427,7 +464,7 @@ local replyPending
 local function OnAddonMessage(prefix, text, channel, sender)
     if prefix ~= PREFIX then return end
     sender = StripRealm(Ambiguate(sender or "", "none"))
-    if not sender or sender == Me() or not UnitForName(sender) then return end
+    if not sender or sender == Me() then return end
     local cmd, a, b, c, d = strsplit("|", text)
     if cmd == "Q" then
         -- several paladins may ask at once: answer once, a moment later, staggered
@@ -454,7 +491,7 @@ local function OnAddonMessage(prefix, text, channel, sender)
         if ns.OnAssignmentsChanged then ns.OnAssignmentsChanged() end
     elseif cmd == "A" then
         local pal, class, key = a, b, c
-        if not (pal and UnitForName(pal) and class and key) then return end
+        if not (pal and class and key) then return end
         if not tContains(ns.CLASSES, class) then return end
         if key ~= "NONE" and not ns.BY_KEY[key] then return end
         -- Only the paladin themselves or a leader / assistant may change a row.
@@ -462,7 +499,7 @@ local function OnAddonMessage(prefix, text, channel, sender)
         ns.SetAssignment(pal, class, key, false)
     elseif cmd == "O" then
         local pal, target = a, b
-        if not (pal and UnitForName(pal) and target) then return end
+        if not (pal and target) then return end
         if sender ~= pal and not HasAuthority(UnitForName(sender)) then return end
         ns.SetOath(pal, target, false)
     elseif ns.comm[cmd] then
@@ -1119,10 +1156,14 @@ end
 function ns.GreaterSkipReason(key, class)
     local b = ns.BY_KEY[key]
     if not b or not ns.KnownSpell(b.greater, b.greaterId, true) then return nil end
+    -- A player set to None must not receive a Greater. A player with a different exception
+    -- is fine: Smart Buff puts their own blessing back with a Single afterwards.
+    local n = 0
     for _, e in ipairs(ns.byClass[class] or {}) do
-        if ns.KeyFor(Me(), e) ~= key then return "individual assignments" end
+        local k = ns.KeyFor(Me(), e)
+        if not k then return "excluded player" end
+        if k == key then n = n + 1 end
     end
-    local n = class and ns.byClass[class] and #ns.byClass[class] or 0
     local min = ns.db.greaterMin or 2
     if class and n < min then
         return ("only %d %s in group (greater used at %d+)"):format(n, n == 1 and "member" or "members", min)
@@ -1139,12 +1180,7 @@ function ns.CastNames(key, class)
     if not b then return nil, nil end
     local greater = ns.KnownSpell(b.greater, b.greaterId, true) and b.greater or nil
     local single = (SpellKnownById(b.singleId) or SpellKnownByName(b.single)) and b.single or nil
-    if greater then
-        for _, e in ipairs(ns.byClass[class] or {}) do
-            if ns.KeyFor(Me(), e) ~= key then return single, single end
-        end
-        if single and ns.GreaterSkipReason(key, class) then greater = nil end
-    end
+    if greater and single and ns.GreaterSkipReason(key, class) then greater = nil end
     return greater or single, single or greater
 end
 
@@ -1260,7 +1296,8 @@ function ns.RepairConflicts()
             end
         end
     end
-    ns.Print(("Resolved %d duplicate assignments."):format(changed))
+    ns.dirty = true
+    if ns.OnAssignmentsChanged then ns.OnAssignmentsChanged() end
 end
 
 -- Coverage: does every player get as many different blessings as the paladins can give?

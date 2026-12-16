@@ -195,7 +195,7 @@ function ns.BuildOptions(P, top)
         "Warns on the bar when you carry fewer Symbols of Kings than this."))
     Add(W.Check(current, "Refresh Oath when idle", function() return ns.db.idleOath ~= false end,
         function(v) ns.db.idleOath = v; ns.dirty = true end,
-        "Allow Smart Buff to refresh Oath when the queue is empty. Right-click still casts Oath."))
+        "Smart Buff refreshes Oath when nothing else is due."))
     Add(W.Check(current, "Righteous Fury when tanking", function() return ns.db.rfReminder end,
         function(v) ns.db.rfReminder = v; ns.dirty = true end,
         "Smart Buff adds Righteous Fury while you're marked as a tank."))
@@ -255,7 +255,7 @@ function ns.BuildOptions(P, top)
         ns.db.skin = item.name
         W.ApplySkin()
         ns.RefreshWindow()
-    end, "Changes the window and tracker together. In combat, the new style waits until the fight ends."))
+    end, "Window and bar. Applies after combat."))
     Section("Blessing Bar")
     Add(W.Check(current, "Lock bar", function() return ns.db.locked end, function(v) ns.db.locked = v end,
         "Stops the bar being dragged."))
@@ -267,14 +267,14 @@ function ns.BuildOptions(P, top)
     ShowCheck("Show in party", "showParty")
     ShowCheck("Show in raid", "showRaid", "Battlegrounds count as raids.")
     Choice("Display", "barMode", { "focus", "standard", "compact", "action" }, { "Focus", "Standard", "Compact", "Action only" }, "focus", nil,
-        "Focus shows one Smart Buff button with the next target. Standard: a row per class. Compact: icons only. Action only: just the rows you still owe (fixed at the pull in combat).")
+        "Focus: next cast only. Standard: a row per class. Compact: icons only. Action only: rows you still owe.")
     Choice("Orientation", "barLayout", { "compact", "horizontal" }, { "Vertical", "Horizontal" }, "compact")
     local grow = W.Check(current, "Grow upward", function() return ns.db.growUp end,
         function(v) ns.db.growUp = v; ns.dirty = true end, "New rows are added above.")
     Add(grow)
     Dep(grow, function() return ns.db.barLayout ~= "horizontal" end, "Vertical only.")
     Add(W.Check(current, "Fade when idle", function() return ns.db.fadeIdle end,
-        function(v) ns.db.fadeIdle = v; ns.ApplyBarFade() end, "Dims after two seconds of verified blessing coverage. Hover to restore."))
+        function(v) ns.db.fadeIdle = v; ns.ApplyBarFade() end, "Dims 2 s after All buffed."))
     Add(W.Check(current, "Timers", function() return ns.db.rowTimers ~= false end,
         function(v) ns.db.rowTimers = v; ns.dirty = true end, "Time left on each row."))
     local cn = W.Check(current, "Class names", function() return ns.db.barClassNames end,
@@ -318,11 +318,11 @@ function ns.BuildOptions(P, top)
         "Your blessing on each party and raid frame, with time left."))
     local fc = W.Check(current, "Click to bless on Blizzard frames", function() return ns.db.frameIconClick == true end,
         function(v) ns.db.frameIconClick = v; if ns.RefreshFrameIcons then ns.RefreshFrameIcons() end end,
-        "Uses the icon area for blessing clicks. Leave off for click healing. Third-party frames always pass clicks through.")
+        "Off for click healing. Other addons' frames never take clicks.")
     Add(fc)
     local left = W.Check(current, "Icons on the left", function() return ns.db.iconsLeft end,
         function(v) ns.db.iconsLeft = v; ns.RefreshFrameIcons() end,
-        "Move icons away from your healing indicators. Changes apply outside combat.")
+        nil)
     Add(left)
     local fs = W.Stepper(current, "Raid icon size", function() return ns.db.frameIconSize or 18 end,
         function(v) ns.db.frameIconSize = v; if ns.RefreshFrameIcons then ns.RefreshFrameIcons() end end,

@@ -13,3 +13,6 @@ ignore:
   - CURSEFORGE.md
   - UI_DESIGN_STANDARD.md
   - MARKETING.md
+  - tests
+  - TESTING.md
+  - CHATGPT_HANDOFF.md

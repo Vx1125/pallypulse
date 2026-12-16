@@ -104,7 +104,11 @@ function ns.SetOverride(pal, player, key, broadcast)
     ns.db.override[pal][player] = key
     ns.dirty = true
     if ns.OnAssignmentsChanged then ns.OnAssignmentsChanged() end
-    if broadcast then ns.BroadcastOverrides(pal) end
+    -- One cell: one message. Both old and new clients apply a plain P directly.
+    if broadcast and not ns.preview then
+        ns.Send(("P|%s|%s|%s"):format(pal, player, key or "DEFAULT"))
+        if ns.CompatSendOverride then ns.CompatSendOverride(pal, player, key) end
+    end
 end
 
 -- ---------------------------------------------------------------------------
@@ -601,15 +605,26 @@ end
 -- replace an entire row only after the declared number of distinct entries arrives.
 local pendingRows, published, revision = {}, {}, 0
 local function Allowed(sender, pal)
-    return pal and ns.UnitForName(pal) and (sender == pal or ns.HasAuthority(ns.UnitForName(sender)))
+    return pal and (sender == pal or ns.HasAuthority(ns.UnitForName(sender)))
 end
 
+-- Requests from players who left are kept for a week (they often come back); automatic
+-- exceptions are rebuilt from the roster, so those go as soon as the player is gone.
+-- Never prune while solo: leaving a group must not wipe the raid's data.
+local REQUEST_DAYS = 7
 function ns.PruneGroup()
-    if ns.preview or not ns.db then return end
+    if ns.preview or not ns.db or not IsInGroup() then return end
+    local now = (GetServerTime or os.time)()
+    ns.db.seen = ns.db.seen or {}
     local active = {}
-    for _, e in ipairs(ns.roster) do active[e.name] = true end
+    for _, e in ipairs(ns.roster) do active[e.name] = true; ns.db.seen[e.name] = now end
     for name in pairs(ns.db.requests) do
-        if not active[name] then ns.db.requests[name] = nil end
+        local seen = ns.db.seen[name]
+        if not seen then ns.db.seen[name] = now
+        elseif not active[name] and now - seen > REQUEST_DAYS * 86400 then ns.db.requests[name] = nil end
+    end
+    for name, t in pairs(ns.db.seen) do
+        if not ns.db.requests[name] and now - t > REQUEST_DAYS * 86400 then ns.db.seen[name] = nil end
     end
     for pal, row in pairs(ns.db.autoOverride) do
         if not active[pal] then ns.db.autoOverride[pal] = nil
@@ -621,10 +636,18 @@ function ns.PruneGroup()
     for name in pairs(ns.nativePeers) do if not active[name] then ns.nativePeers[name] = nil end end
 end
 
-function ns.BroadcastOverrides(pal)
+local function SameRow(a, b)
+    if not a or not b then return a == b end
+    for k, v in pairs(a) do if b[k] ~= v then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+
+-- force: send even when nothing changed since the last snapshot (answering a sync request).
+function ns.BroadcastOverrides(pal, force)
     pal = pal or Me()
     if ns.preview or not ns.CanEditRow(pal) or not ns.UnitForName(pal) then return end
-    local db, now, messages = ns.db, {}, {}
+    local db, now, messages, compat = ns.db, {}, {}, {}
     for _, e in ipairs(ns.roster) do
         local player = e.name
         local hand = db.override[pal] and db.override[pal][player]
@@ -633,14 +656,22 @@ function ns.BroadcastOverrides(pal)
         if key or (published[pal] and published[pal][player]) then
             messages[#messages + 1] = ("P|%s|%s|%s%s"):format(pal, player, key or "DEFAULT",
                 (key and not hand) and "|auto" or "")
-            if ns.CompatSendOverride then ns.CompatSendOverride(pal, player, key) end
+            if force or not published[pal] or published[pal][player] ~= key then
+                compat[#compat + 1] = { player, key }
+            end
         end
     end
+    if not force and published[pal] and SameRow(published[pal], now) then return end
     published[pal] = now
     revision = revision + 1
-    ns.Send(("XB|%s|%d|%d"):format(pal, revision, #messages))
-    for _, msg in ipairs(messages) do ns.Send(msg) end
-    ns.Send(("XE|%s|%d"):format(pal, revision))
+    local tag = "snap|" .. pal
+    if ns.DropQueued then ns.DropQueued(tag) end
+    ns.Send(("XB|%s|%d|%d"):format(pal, revision, #messages), nil, tag)
+    for _, msg in ipairs(messages) do ns.Send(msg, nil, tag) end
+    ns.Send(("XE|%s|%d"):format(pal, revision), nil, tag)
+    if ns.CompatSendOverride then
+        for _, c in ipairs(compat) do ns.CompatSendOverride(pal, c[1], c[2]) end
+    end
 end
 
 ns.comm.XB = function(sender, pal, id, count)
@@ -649,13 +680,14 @@ ns.comm.XB = function(sender, pal, id, count)
     local k = sender .. "|" .. pal
     local row = { id = id, left = n, seen = {}, hand = {}, auto = {} }
     pendingRows[k] = row
-    C_Timer.After(10, function()
+    -- The sender's queue spaces a long snapshot out at about one message a second.
+    C_Timer.After(15 + n * 1.5, function()
         if pendingRows[k] == row then pendingRows[k] = nil; ns.syncIncomplete = true; ns.OnAssignmentsChanged() end
     end)
 end
 
 ns.comm.P = function(sender, pal, player, key, kind)
-    if not Allowed(sender, pal) or not player or not ns.UnitForName(player) or not key then return end
+    if not Allowed(sender, pal) or not player or not key then return end
     if key ~= "DEFAULT" and key ~= "NONE" and not ns.BY_KEY[key] then return end
     local row = pendingRows[sender .. "|" .. pal]
     local value = key ~= "DEFAULT" and key or nil
@@ -688,7 +720,7 @@ end
 
 -- requests sync between PallyPulse copies, so everyone plans with the same wishes
 ns.comm["R"] = function(sender, player, list)
-    if not player or not ns.UnitForName(player) then return end
+    if not player then return end
     if sender ~= player and not ns.HasAuthority(ns.UnitForName(sender)) and not ns.paladinsSet()[sender] then return end
     local t = {}
     for k in (list or ""):gmatch("[^,]+") do if ns.BY_KEY[k] then t[#t + 1] = k end end
@@ -712,7 +744,7 @@ function ns.SetRequest(player, keys, broadcast)
 end
 
 table.insert(ns.syncHooks, function()
-    ns.BroadcastOverrides(Me())
+    ns.BroadcastOverrides(Me(), true)
     for player, keys in pairs(ns.db.requests) do
         if ns.UnitForName(player) then ns.Send(("R|%s|%s"):format(player, table.concat(keys, ","))) end
     end
