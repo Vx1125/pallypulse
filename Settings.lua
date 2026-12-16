@@ -14,7 +14,7 @@ local depsUpdate      -- set by BuildOptions: re-checks settings that depend on 
 local PROFILE_KEYS = {
     "locked", "barLayout", "fadeIdle", "auraButton", "sealButton", "showMinimap", "scale", "winScale",
     "rowWidth", "growUp", "rowTimers", "frameIcons", "frameIconSize", "frameIconClick", "refresh",
-    "greaterMin", "reagentWarn", "rfReminder", "autoOath", "chatRequests", "compat", "readyCheck",
+    "greaterMin", "reagentWarn", "rfReminder", "idleOath", "autoOath", "chatRequests", "compat", "readyCheck",
     "readyCheckRaid", "rcScale", "oathSound", "readyCheckSound", "alertSoundName", "font", "auraPrefer",
     "barMode", "rowHeight", "iconSize", "barAlpha", "barClassNames", "hideEmptyClasses",
     "showSolo", "showParty", "showRaid",
@@ -66,7 +66,7 @@ function ns.ImportProfile(text)
         if v ~= nil and (cur == nil or type(cur) == type(v)) then ns.db[k] = v end
     end
     if ns.db.barLayout ~= "horizontal" then ns.db.barLayout = "compact" end
-    if ns.db.barMode ~= "compact" and ns.db.barMode ~= "action" then ns.db.barMode = "standard" end
+    if ns.db.barMode ~= "compact" and ns.db.barMode ~= "action" and ns.db.barMode ~= "focus" then ns.db.barMode = "standard" end
     for key, list in pairs(prefs) do
         local class, spec = key:match("^(%u+):(%u*)$")
         ns.SetSpecPrefs(class, spec, list)
@@ -78,7 +78,7 @@ end
 -- After settings change all at once (import, restore defaults): apply them everywhere.
 function ns.ApplySettings()
     if ns.db.barLayout ~= "horizontal" then ns.db.barLayout = "compact" end
-    if ns.db.barMode ~= "compact" and ns.db.barMode ~= "action" then ns.db.barMode = "standard" end
+    if ns.db.barMode ~= "compact" and ns.db.barMode ~= "action" and ns.db.barMode ~= "focus" then ns.db.barMode = "standard" end
     ns.ApplyScale()
     ns.W.ApplyStyle()
     if ns.ApplyBarFade then ns.ApplyBarFade() end
@@ -256,8 +256,8 @@ function ns.BuildOptions(P, top)
     ShowCheck("Show solo", "showSolo", "The Smart Buff key works while the bar is hidden.")
     ShowCheck("Show in party", "showParty")
     ShowCheck("Show in raid", "showRaid", "Battlegrounds count as raids.")
-    Choice("Display", "barMode", { "standard", "compact", "action" }, { "Standard", "Compact", "Action only" }, "standard", nil,
-        "Standard: a row per class. Compact: icons only. Action only: just the rows you still owe (fixed at the pull in combat).")
+    Choice("Display", "barMode", { "focus", "standard", "compact", "action" }, { "Focus", "Standard", "Compact", "Action only" }, "focus", nil,
+        "Focus shows one Smart Buff button with the next target. Standard: a row per class. Compact: icons only. Action only: just the rows you still owe (fixed at the pull in combat).")
     Choice("Orientation", "barLayout", { "compact", "horizontal" }, { "Vertical", "Horizontal" }, "compact")
     local grow = W.Check(current, "Grow upward", function() return ns.db.growUp end,
         function(v) ns.db.growUp = v; ns.dirty = true end, "New rows are added above.")
@@ -297,10 +297,10 @@ function ns.BuildOptions(P, top)
     Add(W.Stepper(current, "Background", function() return ns.db.barAlpha or 0.85 end,
         function(v) ns.db.barAlpha = v; ns.dirty = true end, 0.05, 0, 1,
         function(v) return ("%d%%"):format(math.floor(v * 100 + 0.5)) end, "Row background opacity. Icons and text stay solid."))
-    local function Rows() return ns.db.barMode ~= "compact" end
-    Dep(rw, Rows, "Not used in Compact.")
-    Dep(isz, Rows, "Not used in Compact.")
-    Dep(cn, Rows, "Not used in Compact.")
+    local function Rows() return ns.db.barMode ~= "compact" and ns.db.barMode ~= "focus" end
+    Dep(rw, Rows, "For Standard and Action only.")
+    Dep(isz, Rows, "For Standard and Action only.")
+    Dep(cn, Rows, "For Standard and Action only.")
 
     Section("Raid Frames")
     Add(W.Check(current, "Show blessing icons", function() return ns.db.frameIcons end,
@@ -424,8 +424,8 @@ function ns.BuildOptions(P, top)
     local tx = 16
     for i, name in ipairs({ "General", "Appearance", "Advanced" }) do
         local t = CreateFrame("Button", nil, P)
-        t.text = W.Text(t, 11, S.dim, "LEFT", S.head); t.text:SetPoint("LEFT"); t.text:SetText(name)
-        t:SetSize(t.text:GetStringWidth() + 4, 18)
+        t.text = W.Text(t, 11, S.dim, "LEFT", S.head); t.text:SetPoint("LEFT", 6, 0); t.text:SetText(name)
+        t:SetSize(t.text:GetStringWidth() + 12, 20)
         t:SetPoint("TOPLEFT", P, "TOPLEFT", tx, -top)
         t.line = t:CreateTexture(nil, "ARTWORK")
         t.line:SetPoint("BOTTOMLEFT", 0, 0); t.line:SetPoint("BOTTOMRIGHT", 0, 0); t.line:SetHeight(1)
@@ -435,8 +435,11 @@ function ns.BuildOptions(P, top)
         tx = tx + t:GetWidth() + 16
     end
 
+    local divider = P:CreateTexture(nil, "ARTWORK")
+    divider:SetWidth(1); divider:SetPoint("TOPLEFT", 275, -(top+30))
+    divider:SetPoint("BOTTOMLEFT", 275, 15); divider:SetColorTexture(unpack(S.border))
     -- two columns on each page; Column() starts the second
-    local colX, y0 = { 14, 264 }, -(top + 28)
+    local colX, y0 = { 17, 294 }, -(top + 28)
     for pi, pg in ipairs(pages) do
         local maxY = 0
         local y, col = y0, 1

@@ -156,6 +156,7 @@ ns.DEFAULTS = {
     roleOverride = {},    -- [player] = ROLE           role set by hand on the Players tab
     specs = {},           -- [player] = { name, role, t }  from inspect, kept 60 days
     auraAssign = {},      -- [paladin] = AURA KEY
+    idleOath = true,
     rfReminder = true,    -- put Righteous Fury in Smart Buff while you're marked as tank
     reagentWarn = 20,     -- warn under this many Symbols of Kings (0 = off)
     selfCastWarned = false,
@@ -176,7 +177,7 @@ ns.DEFAULTS = {
     pos = {},
     font = "Default",     -- LibSharedMedia font name, or the game's fonts
     specPrefs = {},       -- ["CLASS:SPEC"] = { KEY, KEY, KEY }  your own blessing order per spec
-    barMode = "standard", -- tracker: "standard", "compact" (icons only) or "action" (only what you owe)
+    barMode = "focus", -- new profiles start with the next action. Existing preferences are retained.
     rowHeight = 22,
     iconSize = 18,
     barAlpha = 0.85,      -- tracker row background opacity
@@ -200,19 +201,20 @@ ns.STYLE = {
     cell     = C("171613", 0.9),     -- icon wells
     border   = C("51432B"),         -- thin bronze edges
     frame    = C("51432B"),
-    gold     = C("D6B266"),         -- accent
-    accent   = C("D6B266"),
+    gold     = C("FFD174"),         -- accent
+    accent   = C("FFD174"),
     paladin  = { 0.96, 0.55, 0.73 },
     text     = C("E0DBD0"),
-    dim      = C("938C80"),
+    dim      = C("B4A995"),
     -- status colours: one meaning each, in every window
-    good     = C("94BA78"),         -- active blessing, ready
-    warn     = C("D6B266"),         -- expiring
-    bad      = C("D17665"),         -- your blessing missing
+    good     = C("9ECC88"),         -- active blessing, ready
+    warn     = C("FFD174"),         -- expiring
+    bad      = C("F58B73"),         -- your blessing missing
     other    = C("B89D67"),         -- another paladin's blessing missing
-    off      = C("938C80"),         -- dead or offline
+    off      = C("B4A995"),         -- dead or offline
     rowSel   = C("38301E"),         -- your row, selected
     rowMiss  = C("35231E"),         -- your blessing missing
     rowHover = C("2C2820"),
     rowAlt   = { 1, 1, 1, 0.025 },  -- alternate rows
 }
+

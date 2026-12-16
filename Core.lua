@@ -655,7 +655,7 @@ function ns.FindTanks()
     end
     for _, e in ipairs(ns.roster) do
         local ok, role = pcall(function() return UnitGroupRolesAssigned and UnitGroupRolesAssigned(e.unit) end)
-        if ok and Readable(role) and role == "TANK" then add(e) end
+        if (ns.preview and e.fake and e.role == "TANK") or (ok and Readable(role) and role == "TANK") then add(e) end
     end
     return tanks
 end

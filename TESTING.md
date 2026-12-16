@@ -32,3 +32,10 @@ Record client build, group size, target, actual spell, trace and the first Lua e
 The game controls protected actions. The secure handler can advance on a press even when a cast fails. A short retry window reduces skipped entries. It cannot discover new missing buffs in combat. Target checks depend on the identity functions Forever exposes to secure handlers. Group coordination requires both clients to support snapshot messages for full replacement. Legacy PallyPower has no Oath equivalent. Clearing class assignments does not erase named profiles.
 
 Run the offline checks from the repository root with `lua5.1 tests/regression.lua`. They execute the addon modules and the click snippet with mock APIs. They cannot reproduce Blizzard's secure execution environment or validate rendering.
+
+## Interface pass
+
+- Existing users can choose Focus under Options → Appearance → Display. Fresh profiles use Focus. The drag handle opens assignments. Try a friendly target, an excluded player, an enemy, and an empty queue. Confirm no action is taken by a blocked click.
+- The Blessings header shows your missing and expiring players, observed group readiness and assigned tanks. Click the first two to filter or restore the Players list. The Oath count indicates planned targets only.
+- Try the shortcut with the spellbook and pet tabs visible. Check for collisions at your normal scale. Confirm the first-run binding control rejects occupied keys.
+- Verify estimates during a pull, including combat entry with the window open. Switch all four tracker displays outside combat. Check that the original display is retained after reload.

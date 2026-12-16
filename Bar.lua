@@ -20,7 +20,7 @@ local function RH() return math.max(16, math.min(32, ns.db.rowHeight or 22)) end
 local function ISZ() return math.max(10, math.min(RH() - 2, ns.db.iconSize or (RH() - 4))) end
 local function Mode()
     local m = ns.db.barMode
-    return (m == "compact" or m == "action") and m or "standard"
+    return (m == "compact" or m == "action" or m == "focus") and m or "standard"
 end
 local function Square() return Mode() == "compact" end      -- icon cells instead of rows
 local function CellW() return Square() and RH() or RowW() end
@@ -209,6 +209,12 @@ local function BuildSmart()
     s.what = W.Text(s, 10, S.text, "LEFT", S.head)
     s.what:SetWordWrap(false)
     s.what:Hide()
+    -- These labels share the existing secure button. No new cast bindings.
+    s.action = W.Text(s, 13, S.gold, "LEFT", S.head)
+    s.action:SetPoint("TOPLEFT", 49, -6); s.action:SetWidth(153); s.action:SetWordWrap(false)
+    s.detail = W.Text(s, 10, S.text)
+    s.detail:SetPoint("BOTTOMLEFT", 49, 7); s.detail:SetWidth(154); s.detail:SetWordWrap(false)
+    s.action:Hide(); s.detail:Hide()
 
     s:SetScript("OnEnter", function(self)
         PlaceTip(self)
@@ -751,11 +757,12 @@ function ns.BuildBar()
     hd:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
     W.MakeDraggable(bar, hd, "bar", true, true)
     hd:SetScript("OnClick", function(_, btn)
-        if btn == "RightButton" then ns.ToggleWindow()
+        if btn == "RightButton" or Mode() == "focus" then ns.ToggleWindow()
         else ns.db.collapsed = not ns.db.collapsed; ns.dirty = true end
     end)
     W.Tip(hd, function(t)
         t:AddLine("PallyPulse", unpack(S.gold))
+        if Mode() == "focus" then t:AddLine("Click for assignments. Drag to move.", unpack(S.text)) return end
         t:AddLine(ns.db.collapsed and "Click: expand" or "Click: collapse", 0.8, 0.8, 0.8)
         t:AddLine("Right-click: assignments", 0.8, 0.8, 0.8)
     end)
@@ -817,13 +824,26 @@ end
 -- Lay a slot out as a row (Standard, Action only) or an icon cell (Compact).
 local function Shape(b)
     local rh, isz, sq = RH(), ISZ(), Square()
-    local want = (sq and "sq" or "row") .. RowW() .. ":" .. rh .. ":" .. isz
+    local focus = b.isSmart and Mode() == "focus"
+    local want = (focus and "focus" or sq and "sq" or "row") .. RowW() .. ":" .. rh .. ":" .. isz
     if b.shaped == want then return end
     b.shaped = want
     b.icon:ClearAllPoints(); b.count:ClearAllPoints(); b.timer:ClearAllPoints(); b.check:ClearAllPoints()
     b.stat:ClearAllPoints()
     local fs = math.max(10, math.floor(rh * 0.5))
-    if not sq then
+    if b.action then
+        b.action:SetShown(focus); b.detail:SetShown(focus)
+        b.focus = focus
+    end
+    if focus then
+        b:SetSize(210, 44)
+        b.stat:SetPoint("TOPLEFT", 1, -1); b.stat:SetPoint("BOTTOMLEFT", 1, 1); b.stat:SetWidth(3)
+        b.icon:SetSize(34, 34); b.icon:SetPoint("LEFT", 8, 0)
+        b.check:SetPoint("BOTTOMLEFT", 28, 2)
+        b.count:SetPoint("BOTTOMLEFT", 28, 4)
+        b.timer:SetPoint("BOTTOMLEFT", 8, 4)
+        b.strip:Hide(); b.what:Hide()
+    elseif not sq then
         b:SetSize(RowW(), rh)
         b.stat:SetPoint("TOPLEFT", 1, -1); b.stat:SetPoint("BOTTOMLEFT", 1, 1); b.stat:SetWidth(3)
         local x = 6
@@ -869,7 +889,7 @@ end
 
 -- Dark row, thin status strip, coloured count. Cosmetic only, so it also runs in combat.
 local function Paint(b, state)
-    local c = STATE_COLOR[state] or S.bad
+    local c = STATE_COLOR[state] or S.dim
     local a = math.max(0, math.min(1, ns.db.barAlpha or 0.85))
     if b.SetBackdropColor then
         local bg = (state == "need" and not b.isSmart) and S.rowMiss or S.panel
@@ -918,6 +938,7 @@ local function Layout(minis)
     local s = bar.smart
     local n = #minis
     local rh, cw = RH(), CellW()
+    if Mode() == "focus" then n, minis, rh, cw = 0, {}, 44, 210 end
     SetChrome(true)
     local horiz = Horizontal()
     local up = ns.db.growUp and not horiz
@@ -1212,7 +1233,15 @@ function ns.RefreshBar()
             end
         elseif stats and stats.far > 0 then s.check:Hide()
         elseif st == "ok" and #minis > 0 then s.check:Show() end
-        for _, b in ipairs(minis) do Paint(b, RowState(b)) end
+        for _, b in ipairs(minis) do
+            Paint(b, combat and "unknown" or RowState(b))
+            if combat then
+                b.count:Hide()
+                b.timer:SetText("")
+                b.icon:SetDesaturated(true)
+                b.stat:SetColorTexture(unpack(S.dim))
+            end
+        end
     end
 
     if not combat and not bar.pulseMoving then   -- never re-lay out mid-drag: it fights the mouse
@@ -1227,6 +1256,46 @@ function ns.RefreshBar()
         ns.layoutDirty = false
     else
         ns.layoutDirty = true
+    end
+    if s.focus then
+        -- Only cosmetic text changes while locked down. Never infer a live buff count.
+        s.what:Hide(); s.count:Hide(); s.timer:SetText("")
+        local title, detail = bar.line1:GetText() or "", bar.line2:GetText() or ""
+        local color = S.gold
+        if ns.preview then
+            title, detail = "Test mode", "Smart Buff paused"
+            s.check:Hide()
+        elseif combat then
+            s.check:Hide()
+            if type(cnext) == "table" then
+                title = cnext.label .. "  •  " .. ns.FirstName(cnext.name)
+                if ns.InRange(cnext.spell, cnext.unit) == false then detail = "Out of range"
+                elseif cnext.combatRebless then detail = "Re-bless target"
+                else detail = "Pre-pull queue  •  " .. cleft .. " left" end
+            elseif cnext == "oath" then
+                local frozen = s:GetAttribute("oath-name")
+                title = "Oath  •  " .. ns.FirstName(frozen or "?")
+                detail = frozen == ns.oath[me] and oleft and ("Estimated  " .. W.FormatTime(oleft)) or "Coverage unknown"
+            else
+                title = cnext == "blocked" and "No assignment" or "In combat"
+                color = S.dim
+            end
+        elseif job then
+            local target = job.greater and LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[job.class]
+                or ns.FirstName(job.name)
+            title = job.label .. "  •  " .. target
+            detail = job.rebless and "Restore blessing" or (stats.missing .. " missing  •  " .. stats.expiring .. " expiring")
+            if stats.far > 0 then detail = detail .. "  •  " .. stats.far .. " far" end
+        elseif stats and stats.far > 0 then color = S.warn
+        elseif #minis > 0 then
+            title, color = "Buffs current", S.good
+            if ounit and ns.db.idleOath ~= false then detail = "Next press refreshes Oath" end
+        else color = S.dim; s.check:Hide() end
+        if combat and type(cnext) ~= "table" and cnext ~= "oath" then
+            s.stat:SetColorTexture(unpack(S.dim))
+        end
+        s.action:SetText(title); s.action:SetTextColor(unpack(color))
+        s.detail:SetText(detail)
     end
     ns.ApplyBarFade()
 end

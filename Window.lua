@@ -9,7 +9,7 @@ local S, W = ns.STYLE, ns.W
 --   Options    settings
 
 local CLASS_ICONS = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
-local PAD, CELL, GAP, NAME_W, ROW_H = 10, 26, 3, 108, 30
+local PAD, CELL, GAP, NAME_W, ROW_H = 12, 28, 4, 114, 34
 local MAX_ROWS = 10
 local COL_W = CELL + GAP
 local GRID_X = PAD + NAME_W
@@ -17,16 +17,17 @@ local AURA_X = GRID_X + #ns.CLASSES * COL_W - GAP + 12
 local OATH_X = AURA_X + CELL + 10
 local OATH_W = 84
 local WIDTH = OATH_X + OATH_W + PAD
-local TITLE_H, TABS_H = 28, 24
+local TITLE_H, TABS_H = 46, 30
 local TOP = TITLE_H + TABS_H + 6          -- where tab content starts
-local HEADS_Y = TOP
+local HEADS_Y = TOP + 58
 local ROWS_Y = HEADS_Y + 36
-local BOTTOM = 62
-local LIST_ROW, LIST_MAX_VISIBLE = 22, 12
+local BOTTOM = 72
+local LIST_ROW, LIST_MAX_VISIBLE = 25, 12
 
 local win, picker
 local panels, tabs = {}, {}
 local current = "blessings"
+local needsOnly = false
 
 -- ---------------------------------------------------------------------------
 -- Helpers
@@ -227,11 +228,13 @@ end
 -- ---------------------------------------------------------------------------
 local function ShowTab(name)
     current = name
+    if name == "players" and panels.players.list then panels.players.list:SetVerticalScroll(0) end
     for k, p in pairs(panels) do p:SetShown(k == name) end
     for k, t in pairs(tabs) do
         local on = k == name
         t.text:SetTextColor(unpack(on and S.gold or S.dim))
         t.line:SetShown(on)
+        t.fill:SetShown(on)
     end
     if picker then picker:Hide() end
     ns.RefreshWindow()
@@ -244,14 +247,20 @@ local function BuildTitle()
     band:SetColorTexture(unpack(S.header))
     local tb = CreateFrame("Frame", nil, win)
     tb:SetPoint("TOPLEFT", 4, -2); tb:SetPoint("TOPRIGHT", -4, -2); tb:SetHeight(TITLE_H - 4)
-    local title = W.Heading(tb, 14)
+    local title = W.Heading(tb, 17)
     local crest = tb:CreateTexture(nil, "ARTWORK")
-    crest:SetSize(21, 21); crest:SetPoint("LEFT", 5, 0)
+    crest:SetSize(34, 34); crest:SetPoint("LEFT", 7, 0)
     crest:SetTexture(ns.OATH.icon)
     crest:SetTexCoord(0.06, 0.94, 0.06, 0.94)
-    title:SetPoint("LEFT", crest, "RIGHT", 6, 0); title:SetText("PallyPulse")
+    if SetPortraitTexture then pcall(SetPortraitTexture, crest, "player") end
+    local ring = tb:CreateTexture(nil, "OVERLAY")
+    ring:SetPoint("CENTER", crest, "CENTER", 0, 0)
+    ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    ring:SetTexCoord(0, 0.64, 0, 0.64)
+    ring:SetSize(39, 39)
+    title:SetPoint("LEFT", crest, "RIGHT", 10, 8); title:SetText("PallyPulse")
     win.sub = W.Text(tb, 11, S.dim)
-    win.sub:SetPoint("LEFT", title, "RIGHT", 8, -1)
+    win.sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
     local ok, close = pcall(CreateFrame, "Button", nil, tb, "UIPanelCloseButton")
     if ok then
         close:SetSize(26, 26)
@@ -261,19 +270,29 @@ local function BuildTitle()
     win.testBtn = W.Button(tb, "Test mode", 80, 18, function() if ns.TogglePreview then ns.TogglePreview() end end)
     win.testBtn:SetPoint("RIGHT", close, "LEFT", -6, 0)
     win.testBtn.keepColor = true
+    local ready = W.Button(tb, "Ready check", 92, 21, function() ns.ToggleReadyCheck() end)
+    ready:SetPoint("RIGHT", win.testBtn, "LEFT", -6, 0)
+    W.Tip(ready, function(t) t:AddLine("Inspect raid buffs outside combat. Does not start a group ready check.", 1, .82, 0, true) end)
     W.Tip(win.testBtn, function(t)
         t:AddLine("Test mode", 1, 1, 1)
         t:AddLine("Temporary raid assignments. Smart Buff and group sync pause during the preview.", 0.7, 0.7, 0.7, true)
     end)
     W.MakeDraggable(win, tb, "win", false)
 
+    local icons = { blessings = ns.BY_KEY.KINGS.icon, players = "Interface\\Icons\\Spell_Holy_PrayerOfHealing",
+        group = "Interface\\Icons\\INV_Misc_Note_01", options = "Interface\\Icons\\Trade_Engineering" }
     local x = PAD
     for _, t in ipairs({ { "blessings", "Blessings" }, { "players", "Players" }, { "group", "Versions" }, { "options", "Options" } }) do
         local b = CreateFrame("Button", nil, win)
         b.text = W.Text(b, 12, S.dim, "CENTER", S.head)
-        b.text:SetPoint("CENTER", 0, 1)
+        b.text:SetPoint("CENTER", 11, 0)
+        b.fill = b:CreateTexture(nil, "BACKGROUND")
+        b.fill:SetAllPoints(); b.fill:SetColorTexture(.35, .24, .09, .46)
+        local icon = b:CreateTexture(nil, "ARTWORK")
+        icon:SetSize(16, 16); icon:SetPoint("RIGHT", b.text, "LEFT", -6, 0)
+        icon:SetTexture(icons[t[1]]); icon:SetTexCoord(.08,.92,.08,.92)
         b.text:SetText(t[2])
-        b:SetSize(b.text:GetStringWidth() + 20, TABS_H)
+        b:SetSize(math.floor((WIDTH - PAD * 2 - 6) / 4), TABS_H)
         b:SetPoint("TOPLEFT", x, -TITLE_H)
         b.line = b:CreateTexture(nil, "ARTWORK")
         b.line:SetPoint("BOTTOMLEFT", 6, 1); b.line:SetPoint("BOTTOMRIGHT", -6, 1); b.line:SetHeight(2)
@@ -296,6 +315,56 @@ end
 -- Blessings tab
 -- ---------------------------------------------------------------------------
 local function BuildBlessings(P)
+    local strip = W.Panel(P, WIDTH - 2 * PAD, 46, nil, S.panel)
+    strip:SetPoint("TOPLEFT", PAD, -TOP)
+    local function metric(i, label, click, tip)
+        local b = CreateFrame("Button", nil, strip)
+        local w = math.floor((WIDTH - 2 * PAD) / 3)
+        b:SetSize(w - 2, 44); b:SetPoint("TOPLEFT", (i-1)*w+1, -1)
+        local h = W.Text(b, 10, S.dim)
+        h:SetPoint("TOPLEFT", 9, -5); h:SetText(label)
+        b.value = W.Text(b, 13, S.text, "LEFT", S.head)
+        b.value:SetPoint("LEFT", 9, -6); b.value:SetWidth(w-16); b.value:SetWordWrap(false)
+        local rail = b:CreateTexture(nil, "BACKGROUND")
+        rail:SetHeight(3); rail:SetPoint("BOTTOMLEFT", 9, 3); rail:SetWidth(w-18)
+        rail:SetColorTexture(.06,.05,.04,1)
+        b.fill = b:CreateTexture(nil, "ARTWORK")
+        b.fill:SetHeight(3); b.fill:SetPoint("LEFT", rail)
+        b:SetScript("OnClick", click)
+        b:SetScript("OnEnter", function(self)
+            h:SetTextColor(unpack(S.gold))
+            GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:AddLine(tip, 1, .82, 0, true); GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() h:SetTextColor(unpack(S.dim)); GameTooltip:Hide() end)
+        function b:Update(text, have, total, unknown)
+            local color = unknown and S.dim or (have == total and total > 0 and S.good or S.warn)
+            self.value:SetText(text); self.value:SetTextColor(unpack(color))
+            self.fill:SetShown(not unknown and have > 0)
+            self.fill:SetColorTexture(unpack(color))
+            self.fill:SetWidth(math.max(1,(w-18)*have/math.max(total,1)))
+        end
+        return b
+    end
+    P.mine = metric(1, "Your blessings", function()
+        needsOnly = not InCombatLockdown(); ShowTab("players")
+    end, "See who needs your blessing or a refresh.")
+    P.raid = metric(2, "Group coverage", function() needsOnly = false; ShowTab("players") end,
+        "View every player and their assigned blessings.")
+    P.tanks = metric(3, "Oath assignments", function()
+        if not InCombatLockdown() then
+            local missing = {}
+            for _, tank in ipairs(ns.FindTanks()) do
+                local assigned = false
+                for _, pal in ipairs(ns.paladins) do
+                    if ns.oath[pal] == tank and ns.oathCap[pal] ~= false then assigned = true break end
+                end
+                if not assigned then missing[#missing+1] = tank end
+            end
+            ns.Print(#missing > 0 and ("Unassigned tanks — " .. table.concat(missing, ", ")) or "No unassigned tanks.")
+        end
+    end, "Click to list tanks without an Oath assignment. This tracks assignments, not active buffs.")
+    local label = W.Heading(P, 12)
+    label:SetPoint("TOPLEFT", PAD, -(HEADS_Y + 10)); label:SetText("Paladins")
     P.heads = {}
     for i, class in ipairs(ns.CLASSES) do
         local h = CreateFrame("Frame", nil, P)
@@ -618,6 +687,26 @@ local function BuildBlessings(P)
 end
 
 local function RefreshBlessings(P)
+    local sum = ns.ReadinessSummary()
+    local owed, done = 0, 0
+    for _, rd in pairs(sum.players) do
+        if rd.here and rd.myKey then
+            owed = owed + 1
+            if rd.mine == "ok" then done = done + 1 end
+        end
+    end
+    local blind = InCombatLockdown()
+    P.mine:Update(blind and "Unverified" or (owed == 0 and "None assigned" or
+        (done == owed and "All current" or (owed-done) .. " to buff")), done, owed, blind or owed == 0)
+    P.raid:Update(blind and "Unverified" or ("%d / %d ready"):format(sum.buffed, sum.eligible),
+        sum.buffed, sum.eligible, blind or sum.eligible == 0)
+    local tanks, targets, n = ns.FindTanks(), {}, 0
+    for _, pal in ipairs(ns.paladins) do
+        local target = ns.oath[pal]
+        if target and ns.oathCap[pal] ~= false then targets[target] = true end
+    end
+    for _, tank in ipairs(tanks) do if targets[tank] then n = n + 1 end end
+    P.tanks:Update(#tanks == 0 and "No tanks" or ("%d / %d tanks"):format(n, #tanks), n, #tanks, #tanks == 0)
     local conflicts, conflictCells, uncovered = Analyze()
     P.conflicts = conflicts
     local unc = {}
@@ -725,13 +814,13 @@ local function RefreshBlessings(P)
             P.status:SetText(("|T%s:12|t %d assignment conflict%s"):format(W.NOTREADY, ncon, ncon == 1 and "" or "s"))
             P.status:SetTextColor(unpack(S.bad))
         else
-            P.status:SetText(("|T%s:12|t No assignment conflicts"):format(W.READY)); P.status:SetTextColor(unpack(S.good))
+            P.status:SetText(("|T%s:12|t No duplicates"):format(W.READY)); P.status:SetTextColor(unpack(S.good))
         end
         if ngap > 0 then
             P.cover:SetText(("|T%s:12|t %d required blessing%s unassigned"):format(W.WAITING, ngap, ngap == 1 and "" or "s"))
             P.cover:SetTextColor(unpack(S.other))
         else
-            P.cover:SetText(("|T%s:12|t All required blessings assigned"):format(W.READY)); P.cover:SetTextColor(unpack(S.good))
+            P.cover:SetText(("|T%s:12|t Assignments complete"):format(W.READY)); P.cover:SetTextColor(unpack(S.good))
         end
     end
     P.statusBtn:SetWidth(math.max(20, P.status:GetStringWidth() + 4))
@@ -744,27 +833,33 @@ end
 -- ---------------------------------------------------------------------------
 local ROLE_CYCLE = { false, "TANK", "MELEE", "RANGED", "CASTER", "HEALER" }
 
-local LIST_TOP = TOP + 40          -- summary line + column headers
+local LIST_TOP = TOP + 50          -- summary line + column headers
 local sortBy = "status"            -- "status", "name", "class", "role"
 local ROLE_ORDER = { TANK = 1, HEALER = 2, MELEE = 3, RANGED = 4, CASTER = 5 }
 
 local function BuildPlayers(P)
     -- totals for the whole group (every paladin's blessings, not only yours)
     P.summary = W.Text(P, 11, S.text, "LEFT")
-    P.summary:SetPoint("TOPLEFT", PAD, -(TOP + 4))
+    P.summary:SetPoint("TOPLEFT", PAD, -(TOP + 7))
+    P.filter = W.Button(P, "Needs my buff", 108, 21, function()
+        needsOnly = not needsOnly
+        P.list:SetVerticalScroll(0)
+        ns.RefreshWindow()
+    end)
+    P.filter:SetPoint("TOPRIGHT", -PAD, -TOP)
 
     -- column headers; Player, Role and Status sort (Player again: by class)
     P.heads = {}
     local hdr = {
-        { 28, "Player", "name" }, { 126, "Role", "role" }, { 186, "Yours" }, { 218, "Wants" },
-        { 284, "Your Status", "status" }, { 366, "Raid Status", "raid" },
+        { 28, "Player", "name" }, { 126, "Role", "role" }, { 183, "Buff" }, { 226, "Requests" },
+        { 313, "Your status", "status" }, { 413, "Group", "raid" },
     }
     for _, h in ipairs(hdr) do
         local b = CreateFrame("Button", nil, P)
         b.text = W.Text(b, 11, S.gold, "LEFT", S.head); b.text:SetPoint("LEFT")
         b.text:SetText(h[2])
-        b:SetSize(70, 16)
-        b:SetPoint("TOPLEFT", h[1], -(TOP + 22))
+        b:SetSize(math.max(30, b.text:GetStringWidth()+4), 16)
+        b:SetPoint("TOPLEFT", h[1], -(TOP + 29))
         b.sort = h[3]
         if b.sort then
             b:SetScript("OnClick", function(self)
@@ -799,7 +894,7 @@ local function BuildPlayers(P)
         r.role = CreateFrame("Button", nil, r)
         r.role:SetSize(58, LIST_ROW); r.role:SetPoint("LEFT", 120, 0)
         r.role:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-        r.role.text = W.Text(r.role, 11, S.dim); r.role.text:SetPoint("LEFT")
+        r.role.text = W.Text(r.role, 11, S.dim); r.role.text:SetPoint("LEFT"); r.role.text:SetWidth(54); r.role.text:SetWordWrap(false)
         r.role:SetScript("OnClick", function(self, btn)
             local e = self:GetParent().e
             local cur = ns.db.roleOverride[e.name] or false
@@ -854,13 +949,13 @@ local function BuildPlayers(P)
         end)
         r.cell.row = r
 
-        r.wants = W.Text(r, 11, S.dim); r.wants:SetPoint("LEFT", 212, 0); r.wants:SetWidth(62); r.wants:SetWordWrap(false)
-        r.stat = W.Text(r, 11, S.text); r.stat:SetPoint("LEFT", 278, 0); r.stat:SetWidth(78); r.stat:SetWordWrap(false)
-        r.raid = W.Text(r, 11, S.text); r.raid:SetPoint("LEFT", 360, 0); r.raid:SetWidth(100); r.raid:SetWordWrap(false)
+        r.wants = W.Text(r, 11, S.dim); r.wants:SetPoint("LEFT", 220, 0); r.wants:SetWidth(82); r.wants:SetWordWrap(false)
+        r.stat = W.Text(r, 11, S.text); r.stat:SetPoint("LEFT", 307, 0); r.stat:SetWidth(94); r.stat:SetWordWrap(false)
+        r.raid = W.Text(r, 11, S.text); r.raid:SetPoint("LEFT", 407, 0); r.raid:SetWidth(100); r.raid:SetWordWrap(false)
     end)
     P.note = W.Text(P, 11, S.dim)
     P.note:SetWidth(WIDTH - PAD * 2)
-    P.note:SetText("")
+    P.note:SetText("Click a blessing to set an exception. Right-click to restore the class choice.")
 end
 
 -- Sort rank: what you need to do first.
@@ -881,7 +976,9 @@ local function RefreshPlayers(P)
         if i > 40 then break end
         local rd = ns.Readiness(e)
         if rd.state == "ok" then nOk = nOk + 1 elseif rd.state == "need" then nNeed = nNeed + 1 else nOff = nOff + 1 end
-        items[#items + 1] = { e = e, rd = rd, rank = Rank(rd) }
+        if not needsOnly or InCombatLockdown() or rd.mine == "missing" or rd.mine == "expiring" then
+            items[#items + 1] = { e = e, rd = rd, rank = Rank(rd) }
+        end
     end
     local classOrder = {}
     for i, c in ipairs(ns.CLASSES) do classOrder[c] = i end
@@ -907,6 +1004,11 @@ local function RefreshPlayers(P)
     P.summary:SetText(("%d players  ·  %s%d|r Buffed  ·  %s%d|r Missing  ·  %s%d|r Unavailable"):format(
         #items, W.Hex(unpack(S.good)), nOk, W.Hex(unpack(nNeed > 0 and S.bad or S.dim)), nNeed, W.Hex(unpack(S.off)), nOff))
     if InCombatLockdown() then P.summary:SetText("Combat   •   Estimated timers only. Coverage updates after combat.") end
+    P.filter:SetText(needsOnly and "Show everyone" or "Needs my buff")
+    P.filter:SetShown(not InCombatLockdown())
+    if needsOnly and not InCombatLockdown() then
+        P.summary:SetText(#items == 0 and "No outstanding blessings" or ("%d need your blessing or a refresh"):format(#items))
+    end
     for _, h in ipairs(P.heads) do
         if h.sort then
             local on = (h.sort == sortBy) or (h.sort == "name" and sortBy == "class")
@@ -988,10 +1090,10 @@ end
 -- ---------------------------------------------------------------------------
 local function BuildGroup(P)
     P.summary = W.Text(P, 11, S.text, "LEFT")
-    P.summary:SetPoint("TOPLEFT", PAD, -(TOP + 4))
+    P.summary:SetPoint("TOPLEFT", PAD, -(TOP + 7))
     for _, h in ipairs({ { 28, "Player" }, { 190, "Addon" }, { 300, "Version" }, { 390, "Status" } }) do
         local t = W.Text(P, 11, S.gold, "LEFT", S.head)
-        t:SetPoint("TOPLEFT", h[1], -(TOP + 22)); t:SetText(h[2])
+        t:SetPoint("TOPLEFT", h[1], -(TOP + 29)); t:SetText(h[2])
     end
     local rule = P:CreateTexture(nil, "ARTWORK")
     rule:SetPoint("TOPLEFT", 8, -(LIST_TOP - 2)); rule:SetPoint("TOPRIGHT", -8, -(LIST_TOP - 2)); rule:SetHeight(1)
@@ -1105,7 +1207,7 @@ local function Build()
         end
         if tick < 2 then return end
         tick = 0
-        if current == "players" or current == "group" then ns.RefreshWindow() end
+        if current ~= "options" then ns.BeginScan(); ns.RefreshWindow() end
     end)
     win:SetScript("OnHide", function() ns.HideMenus() end)
     W.RestorePos(win, "win", { "CENTER", "CENTER", 0, 60 })
@@ -1115,14 +1217,6 @@ end
 function ns.RefreshWindow()
     if not win or not win:IsShown() then return end
     local grp = IsInRaid() and "Raid" or (IsInGroup() and "Party" or "Solo")
-    if not InCombatLockdown() and #ns.paladins > 0 then
-        local tanks, covered, known = ns.FindTanks(), {}, 0
-        for _, pal in ipairs(ns.paladins) do
-            if ns.oath[pal] then covered[ns.oath[pal]] = true end
-        end
-        for _, tank in ipairs(tanks) do if covered[tank] then known = known + 1 end end
-        if #tanks > 0 then grp = grp .. ("  •  Oath targets %d/%d"):format(known, #tanks) end
-    end
     if ns.syncIncomplete then grp = "Sync incomplete" end
     if ns.preview then grp = W.Hex(unpack(S.warn)) .. "Test mode|r" end
     win.sub:SetText(("%s  |  %d paladin%s"):format(grp, #ns.paladins, #ns.paladins == 1 and "" or "s"))
@@ -1170,9 +1264,27 @@ local function AttachToBook()
     local ok, b = pcall(CreateFrame, "Button", "PallyPulseBookButton", SpellBookFrame, "UIPanelButtonTemplate")
     if not ok then return end
     bookButton = b
-    b:SetSize(116, 24)
-    b:SetPoint("TOPLEFT", SpellBookFrame, "BOTTOMLEFT", 24, -3)
-    b:SetText("|T" .. ns.OATH.icon .. ":16|t PallyPulse")
+    b:SetSize(134, 30)
+    -- Follow the final visible book tab when space permits. Do not edit any
+    -- Blizzard tab IDs or spell buttons. Fall below the tab row on narrow books.
+    local function Dock()
+        if InCombatLockdown() then return end
+        local last
+        for i = 1, 12 do
+            local tab = _G["SpellBookFrameTabButton" .. i]
+            if tab and tab:IsShown() and tab:GetRight() and
+                (not last or tab:GetRight() > last:GetRight()) then last = tab end
+        end
+        b:ClearAllPoints()
+        if last and SpellBookFrame:GetRight() and last:GetRight() + 145 < SpellBookFrame:GetRight() then
+            b:SetPoint("LEFT", last, "RIGHT", 3, 0)
+        else
+            b:SetPoint("TOPRIGHT", SpellBookFrame, "BOTTOMRIGHT", -28, last and -29 or -3)
+        end
+    end
+    Dock()
+    SpellBookFrame:HookScript("OnShow", Dock)
+    b:SetText("|T" .. ns.BY_KEY.KINGS.icon .. ":19|t  PallyPulse")
     b:SetScript("OnClick", function() ns.ToggleWindow() end)
     W.Tip(b, function(t) t:AddLine("Blessings, auras and Oath of Light", 1, 0.82, 0) end)
 end
@@ -1213,18 +1325,15 @@ local function ShowWelcome()
     t:SetPoint("TOPLEFT", 10, -6); t:SetText("PallyPulse")
     local function Done() ns.db.welcomed = true; welcome:Hide() end
     W.CloseButton(welcome, Done):SetPoint("TOPRIGHT", -4, -3)
-    local steps = {
-        "1. Options: bind |cffd6b266Smart Buff|r",
-        "2. Blessings tab: |cffd6b266Auto-assign|r",
-        "3. Press Smart Buff until all buffed",
-    }
-    for i, line in ipairs(steps) do
-        local l = W.Text(welcome, 12, S.text, "LEFT")
-        l:SetPoint("TOPLEFT", 14, -26 - i * 22); l:SetText(line)
-    end
-    local opt = W.Button(welcome, "Bind Smart Buff", 130, 22, function()
+    local key = W.KeyBind(welcome, "Smart Buff", "CLICK PallyPulseSmartButton:LeftButton",
+        "Click to bind an unused key. Escape cancels.")
+    key:SetPoint("TOPLEFT", 12, -34); key:SetWidth(274); key:Refresh()
+    local help = W.Text(welcome, 11, S.text)
+    help:SetWidth(270); help:SetPoint("TOPLEFT", 16, -69)
+    help:SetText("Pick an unused key, then open Blessings and choose Auto-assign. Press once per cast.\n\nType /pulse to reopen the window.")
+    local opt = W.Button(welcome, "Open blessings", 130, 22, function()
         Done()
-        if ns.ToggleSettings then ns.ToggleSettings() end
+        win:Show(); ShowTab("blessings")
     end)
     opt:SetPoint("BOTTOMLEFT", 12, 12)
     local ok = W.Button(welcome, "Got it", 80, 22, Done)

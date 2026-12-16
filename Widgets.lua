@@ -308,9 +308,22 @@ function W.KeyBind(parent, label, command, tip)
         f:Refresh()
     end
     local function Bind(key)
-        ClearAll()
+        if InCombatLockdown() then Stop() return end
         local mod = (IsAltKeyDown() and "ALT-" or "") .. (IsControlKeyDown() and "CTRL-" or "") .. (IsShiftKeyDown() and "SHIFT-" or "")
-        SetBinding(mod .. key, command)
+        local chord = mod .. key
+        local owner = GetBindingAction and GetBindingAction(chord)
+        if owner and owner ~= "" and owner ~= command then
+            ns.Print(chord .. " is already bound. Choose a free key or change it in Key Bindings.")
+            Stop()
+            return
+        end
+        local old = { GetBindingKey(command) }
+        if not SetBinding(chord, command) then Stop() return end
+        for _, previous in ipairs(old) do
+            if previous ~= chord and GetBindingAction and GetBindingAction(previous) == command then
+                SetBinding(previous)
+            end
+        end
         Save()
         Stop()
     end
@@ -786,3 +799,4 @@ function W.SetSlotState(btn, state, count, timer)
     btn.baseBorder = covered and S.border or c
     if btn.SetBackdropBorderColor then btn:SetBackdropBorderColor(unpack(btn.baseBorder)) end
 end
+
