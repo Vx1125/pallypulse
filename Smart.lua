@@ -51,6 +51,7 @@ function ns.Candidates()
     local thresh = ns.db.refresh
     local stats = { missing = 0, expiring = 0, far = 0, held = 0, casts = {} }
     local jobs = {}
+    local recipients = {}
 
     local function add(score, job)
         job.score = score
@@ -62,8 +63,10 @@ function ns.Candidates()
 
     -- Oath of Light
     if ns.oathCap[me] then
-        local ounit, oleft = ns.OathStatus()
+        local ounit, oleft, confidence = ns.OathStatus()
+        if confidence then stats.uncertain = true end
         local tname = ns.oath[me]
+        if ounit and not oleft and ns.RecentlyCast(tname, "OATH") then stats.uncertain = true end
         if ounit and not ns.SafeUnit(UnitIsDeadOrGhost, ounit, false) and not ns.RecentlyCast(tname, "OATH") then
             local job = {
                 spell = ns.OATH.name, unit = ounit, name = tname, key = "OATH",
@@ -117,7 +120,9 @@ function ns.Candidates()
                 local label = b.single:gsub("^Blessing of ", "")
                 local greater = spell and spell ~= single
                 if spell and ns.Eligible(e) then
-                    local left = ns.MemberRemaining(e, key)
+                    local left, confidence = ns.MemberRemaining(e, key)
+                    recipients[#recipients + 1] = e.name .. "|" .. key
+                    if confidence then stats.uncertain = true end
                     local hand = ns.HandActive(e.unit)
                     local job = {
                         spell = spell, unit = e.unit, name = e.name, key = key, class = class,
@@ -147,6 +152,7 @@ function ns.Candidates()
     end
 
     table.sort(jobs, function(a, b) return a.score < b.score end)
+    stats.recipients = table.concat(recipients, ";")
     return jobs, stats
 end
 

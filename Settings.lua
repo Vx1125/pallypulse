@@ -274,7 +274,7 @@ function ns.BuildOptions(P, top)
     Add(grow)
     Dep(grow, function() return ns.db.barLayout ~= "horizontal" end, "Vertical only.")
     Add(W.Check(current, "Fade when idle", function() return ns.db.fadeIdle end,
-        function(v) ns.db.fadeIdle = v; ns.ApplyBarFade() end, "Dims the bar when there's nothing to cast."))
+        function(v) ns.db.fadeIdle = v; ns.ApplyBarFade() end, "Dims after two seconds of verified blessing coverage. Hover to restore."))
     Add(W.Check(current, "Timers", function() return ns.db.rowTimers ~= false end,
         function(v) ns.db.rowTimers = v; ns.dirty = true end, "Time left on each row."))
     local cn = W.Check(current, "Class names", function() return ns.db.barClassNames end,

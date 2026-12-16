@@ -373,7 +373,7 @@ function ns.OathStatus()
     -- On yourself the buff may never show to addons; a successful cast counts for its duration.
     if not combat and not blind and target ~= Me() then ns.auraMemory[memKey] = nil; return unit, nil end
     -- Auras hidden (combat, or battlegrounds even out of combat): trust your last cast.
-    if mem then return unit, mem - now end
+    if mem then return unit, mem - now, "estimated" end
     return unit, nil
 end
 
@@ -1055,6 +1055,7 @@ function ns.MemberRemaining(e, key)
     local unsure = (not ok) or buffs._hidden or InCombatLockdown()
     local memKey = e.name .. "|" .. key
     local mem = ns.auraMemory[memKey]
+    local observed = exp ~= nil
     if exp then
         ns.auraMemory[memKey] = exp
     elseif unsure and mem and (mem == 0 or mem > now) then
@@ -1063,8 +1064,10 @@ function ns.MemberRemaining(e, key)
         ns.auraMemory[memKey] = nil
     end
     -- a cast we just made counts as applied for a moment, until the aura shows up
-    if not exp and ns.RecentlyCast and ns.RecentlyCast(e.name, key) then return math.huge end
-    return exp and (exp == 0 and math.huge or exp - now) or nil
+    if not exp and ns.RecentlyCast and ns.RecentlyCast(e.name, key) then return math.huge, "pending" end
+    local confidence
+    if unsure and not observed then confidence = exp and "estimated" or "unknown" end
+    return exp and (exp == 0 and math.huge or exp - now) or nil, confidence
 end
 
 -- Status of the blessing the player owes a class.
@@ -1351,7 +1354,7 @@ local rosterGen = 0
 core:SetScript("OnEvent", function(_, event, ...)
     if event == "ADDON_LOADED" then
         if (...) ~= ADDON then return end
-        PallyPulseDB = PallyPulseDB or {}
+        PallyPulseDB = PallyPulseDB or { fadeIdle = true }
         for k, v in pairs(ns.DEFAULTS) do
             if PallyPulseDB[k] == nil then
                 PallyPulseDB[k] = (type(v) == "table") and CopyTable(v) or v

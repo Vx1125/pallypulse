@@ -203,6 +203,17 @@ local function BuildSmart()
     a:SetFromAlpha(0.25); a:SetToAlpha(0.9); a:SetDuration(0.8)
     s.pulse = ag
 
+    -- One short wash on a verified transition. A key press alone proves nothing.
+    s.finish = s:CreateTexture(nil, "OVERLAY", nil, 1)
+    s.finish:SetAllPoints()
+    s.finish:SetColorTexture(.42, 1, .56, .32)
+    s.finish:Hide()
+    local flash = s.finish:CreateAnimationGroup()
+    local wash = flash:CreateAnimation("Alpha")
+    wash:SetFromAlpha(1); wash:SetToAlpha(0); wash:SetDuration(.65)
+    flash:SetScript("OnFinished", function() s.finish:Hide() end)
+    s.flash = flash
+
     s.key = W.Text(s, 9, S.dim, "LEFT", S.num, "OUTLINE")
     s.key:SetPoint("TOPLEFT", 2, -2)
     -- what the next press casts ("Kings"), from the same job the key casts
@@ -313,7 +324,7 @@ local function BuildMinis()
                 local cname = LOCALIZED_CLASS_NAMES_MALE[self.class] or self.class
                 GameTooltip:AddDoubleLine(bl, cname, 1, 1, 1, W.ClassColor(self.class))
                 if InCombatLockdown() then
-                    GameTooltip:AddLine("Coverage unknown until combat ends", unpack(S.warn))
+                    GameTooltip:AddLine("~ Estimated   ? Unknown until combat ends", unpack(S.warn))
                 elseif (self.need or 0) == 0 then
                     GameTooltip:AddLine("All buffed", unpack(S.good))
                 else
@@ -405,7 +416,11 @@ local function BuildMinis()
         local cur = CurrentSeal()
         GameTooltip:AddLine(cur and cur.name or "Seal", unpack(S.gold))
         GameTooltip:AddLine("Click: cast", 0.6, 0.6, 0.6)
-        GameTooltip:AddLine("Wheel: change", 0.6, 0.6, 0.6)
+        if InCombatLockdown() then
+                GameTooltip:AddLine("~ Estimated   ? Unknown", unpack(S.warn))
+            else
+                GameTooltip:AddLine("Wheel: change", 0.6, 0.6, 0.6)
+            end
         GameTooltip:Show()
     end)
     se:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -515,7 +530,11 @@ local function BuildFlyout()
             GameTooltip:SetPoint("TOPLEFT", fly, "BOTTOMLEFT", 0, -4)
             GameTooltip:AddLine(ns.FirstName(e.name), W.ClassColor(e.class))
             if self.key then GameTooltip:AddLine("Click: " .. ns.BY_KEY[self.key].single, 1, 1, 1) end
-            GameTooltip:AddLine("Wheel: change", 0.6, 0.6, 0.6)
+            if InCombatLockdown() then
+                GameTooltip:AddLine("~ Estimated   ? Unknown", unpack(S.warn))
+            else
+                GameTooltip:AddLine("Wheel: change", 0.6, 0.6, 0.6)
+            end
             GameTooltip:Show()
         end)
         r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -640,9 +659,13 @@ local function FillRow(r, it)
     r.name:SetText(ns.FirstName(e.name) .. (r.own and " *" or ""))
     r.name:SetTextColor(W.ClassColor(e.class))
     local alive = ns.Eligible(e)
-    local left = alive and ns.MemberRemaining(e, key)
-    r.time:SetText(not alive and "Dead" or (left and W.FormatTime(left)) or "Missing")
-    r.time:SetTextColor(unpack((alive and not left) and S.bad or S.dim))
+    local left, confidence
+    if alive then left, confidence = ns.MemberRemaining(e, key) end
+    local uncertain = confidence or InCombatLockdown()
+    local label = left and (left == math.huge and "Up" or W.FormatTime(left))
+    if uncertain then label = label and ("~" .. label) or "?" end
+    r.time:SetText(not alive and "-" or label or "Missing")
+    r.time:SetTextColor(unpack(uncertain and S.warn or (alive and not left) and S.bad or S.dim))
     r.single = it.single
     SetBars(r, e.fake and 3 or RangeLevel(e, it.single))
 end
@@ -792,9 +815,11 @@ function ns.BuildBar()
     end)
     bar:HookScript("OnShow", function() ns.dirty = true end)
     bar:SetScript("OnUpdate", function(_, dt)
+        if ns.db.fadeIdle and bar.fadeAt and GetTime() >= bar.fadeAt then
+            ns.ApplyBarFade(dt)
+        end
         elapsed = elapsed + dt
         if elapsed < 0.4 then return end
-        if ns.ApplyBarFade then ns.ApplyBarFade() end
         if ns.dirty or elapsed > 5 then
             elapsed = 0
             ns.RefreshBar()
@@ -976,6 +1001,21 @@ end
 -- ---------------------------------------------------------------------------
 -- Refresh
 -- ---------------------------------------------------------------------------
+function ns.UpdateCompletion(state, stats, live, now)
+    local group = live and stats and stats.recipients
+    if not group or group == "" or group ~= state.group then
+        state.group, state.waiting, state.fadeAt = group, false, nil
+    end
+    local due = group and group ~= "" and (stats.missing > 0 or stats.expiring > 0 or stats.far > 0)
+    if due then state.waiting = true end
+    state.idle = group and group ~= "" and not due and not stats.uncertain or false
+    if not state.idle then state.fadeAt = nil return false end
+    state.fadeAt = state.fadeAt or now + 2
+    local completed = state.waiting
+    state.waiting = false
+    return completed
+end
+
 function ns.RefreshBar()
     if not bar then return end
     ns.dirty = false
@@ -1108,7 +1148,7 @@ function ns.RefreshBar()
         bar.line1:SetTextColor(unpack(S.gold))
         local otxt = ""
         if ounit and ns.oathCap[me] then
-            otxt = "   " .. W.Hex(unpack(S.paladin)) .. "Oath " .. (oleft and W.FormatTime(oleft) or "?") .. "|r"
+            otxt = "   " .. W.Hex(unpack(S.paladin)) .. "Oath " .. (oleft and ("~" .. W.FormatTime(oleft)) or "?") .. "|r"
         end
         local far = ns.InRange(cnext.spell, cnext.unit) == false
         if far then
@@ -1209,12 +1249,22 @@ function ns.RefreshBar()
     -- only when the row has room for it (wider rows or class names); the icon says it anyway
     local room = RowW() - (6 + ISZ() + 4) - 22
     s.what:SetShown(what ~= nil and not Square() and room >= 34)
-    -- idle = nothing to cast (in combat: the combat queue is empty and Oath isn't urgent)
-    bar.idle = not s.glow:IsShown() and not (not combat and stats and stats.far > 0)
+    local completed = ns.UpdateCompletion(bar, stats, not combat and not ns.preview, GetTime())
+    if completed then
+        s.flash:Stop()
+        s.finish:Show(); s.flash:Play()
+    elseif not bar.idle then
+        s.flash:Stop(); s.finish:Hide()
+    end
+    if not combat and not ns.preview and not job and not bar.idle and stats and stats.far == 0 then
+        bar.line1:SetText(stats.uncertain and "Unverified" or "No blessings due")
+        bar.line1:SetTextColor(unpack(S.dim))
+        bar.line2:SetText(stats.uncertain and "Waiting for a scan" or "")
+    end
 
     do
         -- smart row: red when there's something to cast, tan when only refreshes are due
-        local st = "ok"
+        local st = bar.idle and "ok" or "unknown"
         if s.glow:IsShown() then
             st = (not combat and stats and stats.missing == 0 and stats.expiring > 0) and "low" or "need"
         elseif not combat and stats and stats.far > 0 then
@@ -1226,18 +1276,14 @@ function ns.RefreshBar()
         if combat then
             s.check:Hide()
             if not what then s.what:SetText(cnext == "blocked" and "Skip" or "?"); s.what:Show() end
-            for _, slot in ipairs(minis) do
-                slot.check:Hide()
-                slot.count:SetText("~")
-                slot.count:Show()
-                slot.count:SetTextColor(unpack(S.warn))
-            end
-        elseif stats and stats.far > 0 then s.check:Hide()
-        elseif st == "ok" and #minis > 0 then s.check:Show() end
+        else s.check:SetShown(bar.idle) end
         for _, b in ipairs(minis) do
             Paint(b, combat and "unknown" or RowState(b))
             if combat then
-                b.count:Hide()
+                local estimate = (b == o and oleft) or (b.class and b.need == 0 and b.lowest)
+                b.count:SetText(estimate and "~" or "?")
+                b.count:SetTextColor(unpack(S.warn))
+                b.count:Show()
                 b.timer:SetText("")
                 b.icon:SetDesaturated(true)
                 b.stat:SetColorTexture(unpack(S.dim))
@@ -1295,7 +1341,7 @@ function ns.RefreshBar()
             detail = job.rebless and "Restore blessing" or (stats.missing .. " missing  •  " .. stats.expiring .. " expiring")
             if stats.far > 0 then detail = detail .. "  •  " .. stats.far .. " far" end
         elseif stats and stats.far > 0 then color = S.warn
-        elseif #minis > 0 then
+        elseif bar.idle then
             title, color = "Buffs current", S.good
             if ounit and ns.db.idleOath ~= false then detail = "Next press refreshes Oath" end
         else color = S.dim; s.check:Hide() end
@@ -1308,13 +1354,16 @@ function ns.RefreshBar()
     ns.ApplyBarFade()
 end
 
--- Fade the bar when there's nothing to cast (option), in or out of combat; full strength on
--- mouseover and while dragging.
-function ns.ApplyBarFade()
+-- Leave the result readable for two seconds, then dim over half a second.
+function ns.ApplyBarFade(dt)
     if not bar then return end
     local a = 1
-    local hover = bar:IsMouseOver() or (fly and fly:IsShown() and fly:IsMouseOver())
-    if ns.db.fadeIdle and bar.idle and not bar.pulseMoving and not hover then a = 0.3 end
+    if ns.db.fadeIdle and bar.fadeAt and not InCombatLockdown() and not bar.pulseMoving
+        and not bar:IsMouseOver() and not (fly and fly:IsShown() and fly:IsMouseOver()) then
+        if GetTime() >= bar.fadeAt then a = math.max(.35, bar:GetAlpha() - (dt or 0) * 1.3) end
+    elseif bar.idle then
+        bar.fadeAt = GetTime() + 2
+    end
     if bar:GetAlpha() ~= a then bar:SetAlpha(a) end
 end
 

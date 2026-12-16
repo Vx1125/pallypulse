@@ -427,12 +427,17 @@ function W.KeyBind(parent, label, command, tip)
         local chord = mod .. key
         local owner = GetBindingAction and GetBindingAction(chord)
         if owner and owner ~= "" and owner ~= command then
+            if f.onBinding then f.onBinding("Key already in use. Try another key.", S.warn) end
             ns.Print(chord .. " is already bound. Choose a free key or change it in Key Bindings.")
             Stop()
             return
         end
         local old = { GetBindingKey(command) }
-        if not SetBinding(chord, command) then Stop() return end
+        if not SetBinding(chord, command) then
+            if f.onBinding then f.onBinding("Could not bind that key. Try another.", S.warn) end
+            Stop()
+            return
+        end
         for _, previous in ipairs(old) do
             if previous ~= chord and GetBindingAction and GetBindingAction(previous) == command then
                 SetBinding(previous)
@@ -440,6 +445,7 @@ function W.KeyBind(parent, label, command, tip)
         end
         Save()
         Stop()
+        if f.onBinding then f.onBinding("Key set. Open Blessings to get started.", S.good) end
     end
 
     -- bound: muted gold; not bound: grey
@@ -456,6 +462,7 @@ function W.KeyBind(parent, label, command, tip)
         if btn == "RightButton" then
             if capturing then Stop() return end
             ClearAll(); Save(); f:Refresh()
+            if f.onBinding then f.onBinding("Click Not bound, then press an unused key.", S.dim) end
             return
         end
         if capturing then Stop() return end
@@ -893,7 +900,13 @@ function W.IconSlot(btn, size)
     btn.timer:SetPoint("TOPRIGHT", 0, -1)
     btn.hl = btn:CreateTexture(nil, "HIGHLIGHT")
     btn.hl:SetPoint("TOPLEFT", 1, -1); btn.hl:SetPoint("BOTTOMRIGHT", -1, 1)
-    btn.hl:SetColorTexture(1, 1, 1, 0.15)
+    btn.hl:SetColorTexture(1, .89, .66, .16)
+    if btn.SetPushedTexture then
+        local pressed = btn:CreateTexture(nil, "OVERLAY", nil, 4)
+        pressed:SetAllPoints(btn.icon)
+        pressed:SetColorTexture(0, 0, 0, .28)
+        btn:SetPushedTexture(pressed)
+    end
     return btn
 end
 

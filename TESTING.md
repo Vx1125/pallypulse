@@ -57,3 +57,14 @@ Check title, portrait, tabs, close button, spell borders and Focus bar at your
 usual UI scale. Verify assignments and binds stay intact, then reload and
 check that the chosen style persists. Repeat with your UI suite enabled.
 Check combat entry and exit for blocked actions or unexpected frame changes.
+
+### First use and blessing feedback
+
+- On a fresh profile, try a taken key, then a free key. Open Blessings,
+  review Auto-assign, and press the key once per cast. Check after reload.
+- Hover and press a blessing slot. Verify one cast per press with your normal
+  key-down setting. Check that a failed cast never gives a green flash.
+- With Fade when idle enabled, finish your assignments. Expect one green
+  flash, a two-second hold, then a fade. Hover or lose coverage to restore.
+- Pull with a partial queue. Check that the bar stays visible and that the
+  flyout marks estimates with ~ and unknowns with ?. Check again after combat.

@@ -218,4 +218,29 @@ ns.db.skin="unknown"
 ns.W.ApplySkin()
 check(ns.W.SkinName()=="Blizzard" and ns.db.skin=="Blizzard","unknown style resets to Blizzard")
 assert(loadfile("tests/frames.lua"))()(ns,check)
+do
+    local state = {}
+    local stats = { recipients="Bob|KINGS", missing=1, expiring=0, far=0 }
+    local function update(live) return ns.UpdateCompletion(state, stats, live, 100) end
+    check(not update(true) and not state.idle,"missing blessings stay visible")
+    stats.missing, stats.uncertain = 0, true
+    check(not update(true) and not state.idle,"pending cast cannot complete coverage")
+    stats.uncertain = nil
+    check(update(true) and state.fadeAt==102,"verified completion starts two-second hold")
+    check(not update(true) and state.idle,"no repeated completion flash")
+    check(not update(false) and not state.fadeAt,"combat and preview cancel fading")
+    check(not update(true) and state.idle,"rescan doesn't announce existing coverage")
+    stats.far = 1
+    check(not update(true) and not state.idle,"distant job stays visible")
+    stats.far, stats.recipients = 0, "Cara|KINGS"
+    check(not update(true),"roster change cannot trigger completion")
+    stats.recipients = ""
+    check(not update(true) and not state.idle,"empty assignments cannot fade")
+    local scan=ns.ScanBlessings
+    ns.ScanBlessings=function() return {_hidden=true} end
+    ns.auraMemory["Bob|KINGS"]=time+60
+    local remaining, status=ns.MemberRemaining(member(2),"KINGS")
+    check(remaining==60 and status=="estimated","hidden post-combat aura remains estimated")
+    ns.ScanBlessings=scan
+end
 print(count.." checks passed")

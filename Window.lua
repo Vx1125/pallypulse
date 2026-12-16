@@ -1366,7 +1366,7 @@ end
 local welcome
 local function ShowWelcome()
     if welcome then welcome:Show() return end
-    welcome = W.Panel(UIParent, 300, 168, "PallyPulseWelcome")
+    welcome = W.Panel(UIParent, 330, 206, "PallyPulseWelcome")
     welcome:SetPoint("CENTER", 0, 120)
     welcome:SetFrameStrata("DIALOG")
     tinsert(UISpecialFrames, "PallyPulseWelcome")
@@ -1374,35 +1374,53 @@ local function ShowWelcome()
     band:SetPoint("TOPLEFT", 1, -1); band:SetPoint("TOPRIGHT", -1, -1); band:SetHeight(24)
     W.Decorate(function(p) band:SetColorTexture(unpack(p.top)) end)
     local t = W.Text(welcome, 13, S.gold, "LEFT", S.head)
-    t:SetPoint("TOPLEFT", 10, -6); t:SetText("PallyPulse")
+    t:SetPoint("TOPLEFT", 10, -6); t:SetText("PallyPulse  •  Your first blessings")
     local function Done() ns.db.welcomed = true; welcome:Hide() end
     W.CloseButton(welcome, Done):SetPoint("TOPRIGHT", -4, -3)
-    local key = W.KeyBind(welcome, "Smart Buff", "CLICK PallyPulseSmartButton:LeftButton",
+    local key = W.KeyBind(welcome, "1. Bind Smart Buff", "CLICK PallyPulseSmartButton:LeftButton",
         "Click to bind an unused key. Escape cancels.")
-    key:SetPoint("TOPLEFT", 12, -34); key:SetWidth(274); key:Refresh()
-    local help = W.Text(welcome, 11, S.text)
-    help:SetWidth(270); help:SetPoint("TOPLEFT", 16, -69)
-    help:SetText("Pick an unused key, then open Blessings and choose Auto-assign. Press once per cast.\n\nType /pulse to reopen the window.")
+    key:SetPoint("TOPLEFT", 12, -34); key:SetWidth(302); key:Refresh()
+    local function Line(y, text, color)
+        local label = W.Text(welcome, 12, color, "LEFT")
+        label:SetPoint("TOPLEFT", 16, -y)
+        label:SetText(text)
+        return label
+    end
+    local hint = Line(61, "Click Not bound, then press an unused key.", S.dim)
+    key.onBinding = function(message, color)
+        hint:SetText(message)
+        hint:SetTextColor(unpack(color))
+    end
+    Line(86, "2. Open Blessings and choose Auto-assign.", S.gold)
+    Line(109, "3. Press Smart Buff once per cast.", S.gold)
+    Line(135, "Use /pulse to change your setup anytime.", S.dim)
     local opt = W.Command(welcome, "Open blessings", 130, 22, function()
         Done()
         win:Show(); ShowTab("blessings")
     end)
     opt:SetPoint("BOTTOMLEFT", 12, 12)
-    local ok = W.Button(welcome, "Got it", 80, 22, Done)
+    local ok = W.Button(welcome, "Dismiss", 80, 22, Done)
     ok:SetPoint("BOTTOMRIGHT", -12, 12)
 end
 ns.ShowWelcome = ShowWelcome
 
 local wf = CreateFrame("Frame")
 wf:RegisterEvent("PLAYER_ENTERING_WORLD")
-wf:SetScript("OnEvent", function(self)
+local function TryWelcome()
+    wf:UnregisterAllEvents()
+    local _, class = UnitClass("player")
+    if not ns.db or ns.db.welcomed or class ~= "PALADIN" then return end
+    -- already set up (an existing user): never show it
+    if GetBindingKey and GetBindingKey("CLICK PallyPulseSmartButton:LeftButton") then ns.db.welcomed = true return end
+    if InCombatLockdown() then
+        wf:RegisterEvent("PLAYER_REGEN_ENABLED")
+    else
+        ShowWelcome()
+    end
+end
+wf:SetScript("OnEvent", function(self, event)
     self:UnregisterAllEvents()
-    C_Timer.After(4, function()
-        local _, class = UnitClass("player")
-        if not ns.db or ns.db.welcomed or class ~= "PALADIN" then return end
-        -- already set up (an existing user): never show it
-        if GetBindingKey and GetBindingKey("CLICK PallyPulseSmartButton:LeftButton") then ns.db.welcomed = true return end
-        if not InCombatLockdown() then ShowWelcome() end
-    end)
+    if event == "PLAYER_REGEN_ENABLED" then TryWelcome()
+    else C_Timer.After(4, TryWelcome) end
 end)
 
