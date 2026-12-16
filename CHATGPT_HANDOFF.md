@@ -118,7 +118,7 @@ These rules live in Austin's project notes. Several of the problems below came f
 
 ## 5. Still unverified (needs Forever)
 
-- Which identity functions the secure snippet actually has: check `/pulse debug` → "re-bless target by=".
+- **Confirmed in game (2026-12-16): `re-bless target by=one`.** Forever's secure code has none of `UnitIsUnit`, `UnitGUID`, `UnitName` or `UnitClass`. ChatGPT's version would have left the key dead whenever a friendly was targeted in combat. With the fix (3.1), the press re-blesses the target only when you give everyone the same blessing (`rb-one`); otherwise it goes to the queue. The GUID/name checks on queued units and swap slots are skipped in combat, so a party token reused in combat can't be detected. Never write secure code that depends on these functions.
 - Which result codes `SendAddonMessage` returns when throttled on this client.
 - The spellbook button position, the portrait shell (`PortraitFrameTemplate`) on Forever's client, and the EllesmereUI frame names.
 - Everything in the TESTING.md table.
