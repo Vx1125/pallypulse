@@ -204,5 +204,18 @@ ns.db.override.Alice={Bob="WISDOM"}
 ns.db.autoOverride.Alice={Cara="KINGS"}
 ns.ClearAll()
 check(not ns.db.override.Alice and not ns.db.autoOverride.Alice and not ns.oath.Alice,"Clear All removes local overrides and Oath")
+ns.db.skin="Modern"
+ns.W.ApplySkin()
+check(ns.W.SkinName()=="Modern","Modern style applied")
+combat=true
+ns.db.skin="Minimal"
+ns.W.ApplySkin()
+check(ns.W.SkinName()=="Modern","style changes deferred in combat")
+combat=false
+ns.W.ApplySkin()
+check(ns.W.SkinName()=="Minimal","pending style applied after combat")
+ns.db.skin="unknown"
+ns.W.ApplySkin()
+check(ns.W.SkinName()=="Blizzard" and ns.db.skin=="Blizzard","unknown style resets to Blizzard")
 assert(loadfile("tests/frames.lua"))()(ns,check)
 print(count.." checks passed")

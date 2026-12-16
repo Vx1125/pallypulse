@@ -32,7 +32,7 @@ fit:RegisterEvent("UI_SCALE_CHANGED")
 fit:RegisterEvent("PLAYER_REGEN_ENABLED")
 local fitPending = false
 fit:SetScript("OnEvent", function(_, event)
-    if event == "PLAYER_REGEN_ENABLED" and not fitPending then return end
+    if event == "PLAYER_REGEN_ENABLED" then ns.W.ApplySkin(); if not fitPending then return end end
     if not ns.KeepOnScreen then return end
     fitPending = InCombatLockdown()
     ns.KeepOnScreen(ns.win, "win")
@@ -42,6 +42,7 @@ end)
 
 -- Called once from Core on PLAYER_LOGIN, after saved variables are ready.
 function ns.BuildUI()
+    ns.W.ApplySkin()
     ns.BuildBar()
     ns.BuildWindow()
     ns.BuildMinimap()

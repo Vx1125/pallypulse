@@ -49,3 +49,11 @@ Test once with Blizzard frames and once with each installed replacement. The off
 - With ElvUI, Cell, Grid2, VuhDo or HealBot, run /pulse debug frames outside combat after joining a group. Check that no pet, preview or target frames are listed.
 - Start combat, change groups, finish combat, then check for blocked actions, duplicate icons and stale targets. New overlays and click changes wait for combat to finish.
 - Open Blessings with a duplicate. Check that Fix duplicates appears, respects locked choices, and disappears after resolution. Sync acknowledges the request being sent, not peer receipt.
+
+### Window styles
+
+In Options > Appearance > Style, cycle Blizzard, Modern, Minimal and back.
+Check title, portrait, tabs, close button, spell borders and Focus bar at your
+usual UI scale. Verify assignments and binds stay intact, then reload and
+check that the chosen style persists. Repeat with your UI suite enabled.
+Check combat entry and exit for blocked actions or unexpected frame changes.

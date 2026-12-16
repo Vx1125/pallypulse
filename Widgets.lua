@@ -28,7 +28,7 @@ function W.Hex(r, g, b)
 end
 
 -- ---------------------------------------------------------------------------
--- Look: one theme. Flat panels with 1px bronze edges, plain buttons and boxes. Text registers
+-- Text registers
 -- itself so a font change (Options > Advanced > Font, from LibSharedMedia when another addon
 -- has loaded it) applies at once, without a reload.
 -- ---------------------------------------------------------------------------
@@ -36,6 +36,89 @@ local skinned = { texts = {} }
 
 local EDGE = { bgFile = WHITE, edgeFile = WHITE, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } }
 W.EDGE = EDGE
+
+-- One set of controls, three finishes. Never recolour global fonts, other
+-- addons' frames or Blizzard's spellbook. Keep saved assignments independent.
+local finishes = {
+    Blizzard = { base={.075,.063,.049,.98}, top={.19,.13,.07,1}, inset={.105,.085,.06,1},
+        accent={1,.82,.34}, edge={.72,.57,.32}, tint={.36,.24,.085,.75} },
+    Modern = { base={.043,.055,.08,.98}, top={.085,.107,.15,1}, inset={.074,.091,.126,1},
+        accent={1,.63,.79}, edge={.24,.30,.39}, tint={.33,.16,.26,.72} },
+    Minimal = { base={.038,.04,.044,.96}, top={.038,.04,.044,.96}, inset={.062,.066,.072,1},
+        accent={.94,.94,.94}, edge={.17,.18,.19}, tint={.13,.14,.15,.3} },
+}
+local decor = {}
+local active = "Blizzard"
+local dialog = {
+    bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+    edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+    tile = true, tileSize = 32, edgeSize = 24,
+    insets = { left = 6, right = 6, top = 6, bottom = 6 },
+}
+local inset = {
+    bgFile = "Interface\\Buttons\\WHITE8x8",
+    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
+    insets = { left = 2, right = 2, top = 2, bottom = 2 },
+}
+function W.SkinName() return active end
+function W.Finish() return finishes[active] end
+function W.Decorate(fn)
+    decor[#decor+1] = fn
+    fn(finishes[active], active)
+end
+function W.ApplySkin()
+    if not ns.db or InCombatLockdown() then return end
+    local name = finishes[ns.db.skin] and ns.db.skin or "Blizzard"
+    ns.db.skin = name
+    if name == active then return end
+    active = name
+    for _, apply in ipairs(decor) do apply(finishes[name], name) end
+    ns.dirty = true
+end
+function W.Surface(frame, kind)
+    if not frame.SetBackdrop then return end
+    W.Decorate(function(p, name)
+        local classic = name == "Blizzard"
+        local outer = kind == "window"
+        frame:SetBackdrop(classic and (outer and dialog or inset) or EDGE)
+        if classic and outer then frame:SetBackdropColor(1,1,1,1)
+        else frame:SetBackdropColor(unpack(outer and p.base or p.inset)) end
+        frame:SetBackdropBorderColor(unpack(p.edge))
+    end)
+end
+function W.IconRim(parent, icon, scale)
+    local rim = parent:CreateTexture(nil, "OVERLAY", nil, -1)
+    rim:SetTexture("Interface\\Buttons\\UI-Quickslot2")
+    rim:SetPoint("CENTER", icon, "CENTER")
+    rim:SetSize(scale, scale)
+    W.Decorate(function(_, name) rim:SetShown(name == "Blizzard") end)
+    return rim
+end
+-- A real game portrait frame, when available. Use a separate, noninteractive
+-- shell so changing skin cannot replace any of the assignment buttons.
+function W.PortraitShell(host)
+    local ok, shell = pcall(CreateFrame, "Frame", "PallyPulsePortraitShell", host, "PortraitFrameTemplate")
+    if not ok or not shell then return end
+    shell:Hide()
+    local success = pcall(function()
+        local portrait = shell.PortraitContainer and shell.PortraitContainer.portrait
+            or shell.portrait or shell.Portrait or _G.PallyPulsePortraitShellPortrait
+        local title = shell.TitleContainer and shell.TitleContainer.TitleText
+            or shell.TitleText or _G.PallyPulsePortraitShellTitleText
+        if not (portrait and portrait.SetTexture and title and title.SetText) then return end
+        shell:EnableMouse(false)
+        shell:SetPoint("TOPLEFT",host,"TOPLEFT",-4,4)
+        shell:SetPoint("BOTTOMRIGHT",host,"BOTTOMRIGHT",4,-4)
+        local close = shell.CloseButton or _G.PallyPulsePortraitShellCloseButton
+        if close then close:Hide() end
+        portrait:SetTexture(ns.OATH.icon)
+        if SetPortraitTexture then pcall(SetPortraitTexture, portrait, "player") end
+        title:SetText("PallyPulse")
+        shell.ppUsable = true
+    end)
+    if success and shell.ppUsable then return shell end
+end
+
 
 -- bg: fill colour (default: the window background)
 function W.StylePanel(f, bg)
@@ -48,6 +131,8 @@ function W.Panel(parent, w, h, name, bg)
     local f = CreateFrame("Frame", name, parent, BACKDROP_TEMPLATE)
     if w then f:SetSize(w, h) end
     W.StylePanel(f, bg)
+    if name == "PallyPulseReadyCheck" or name == "PallyPulseWelcome" then W.Surface(f, "window")
+    elseif not name and not bg then W.Surface(f, "inset") end
     return f
 end
 
@@ -144,7 +229,10 @@ function W.Section(parent, text, w)
     h.rule:SetHeight(1)
     h.rule:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -3)
     h.rule:SetWidth(w or 228)
-    h.rule:SetColorTexture(S.border[1], S.border[2], S.border[3], 0.8)
+    W.Decorate(function(palette)
+        h:SetTextColor(unpack(palette.accent))
+        h.rule:SetColorTexture(unpack(palette.edge))
+    end)
     return h
 end
 
@@ -274,6 +362,13 @@ function W.Check(parent, label, get, set, tip)
         c.mark:ClearAllPoints(); c.mark:SetPoint("TOPLEFT", 8, -8); c.mark:SetPoint("BOTTOMRIGHT", -8, 8)
         c.mark:SetColorTexture(S.gold[1], S.gold[2], S.gold[3], 1)
     end
+    local base = c:CreateTexture(nil, "BACKGROUND", nil, -1)
+    base:SetAllPoints()
+    base:SetTexture("Interface\\Buttons\\UI-CheckBox-Up")
+    W.Decorate(function(_, name)
+        base:SetShown(name == "Blizzard")
+        c.box:SetShown(name ~= "Blizzard")
+    end)
     c.text = W.Text(c, 12, S.text)
     c.text:SetPoint("LEFT", c, "RIGHT", 2, 1)
     c.text:SetText(label)

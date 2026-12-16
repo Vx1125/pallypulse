@@ -12,6 +12,7 @@ local depsUpdate      -- set by BuildOptions: re-checks settings that depend on 
 -- settings of the right type.
 -- ---------------------------------------------------------------------------
 local PROFILE_KEYS = {
+    "skin",
     "locked", "barLayout", "fadeIdle", "auraButton", "sealButton", "showMinimap", "scale", "winScale",
     "rowWidth", "growUp", "rowTimers", "frameIcons", "frameIconSize", "iconsLeft", "frameIconClick", "refresh",
     "greaterMin", "reagentWarn", "rfReminder", "idleOath", "autoOath", "chatRequests", "compat", "readyCheck",
@@ -81,6 +82,7 @@ function ns.ApplySettings()
     if ns.db.barMode ~= "compact" and ns.db.barMode ~= "action" and ns.db.barMode ~= "focus" then ns.db.barMode = "standard" end
     ns.ApplyScale()
     ns.W.ApplyStyle()
+    ns.W.ApplySkin()
     if ns.ApplyBarFade then ns.ApplyBarFade() end
     if ns.UpdateMinimap then ns.UpdateMinimap() end
     if ns.RefreshFrameIcons then ns.RefreshFrameIcons() end
@@ -246,6 +248,14 @@ function ns.BuildOptions(P, top)
 
     -- ---- page 2: Appearance (how it looks) ----
     Page()
+    Section("Interface")
+    Add(W.Dropdown(current, "Style", function()
+        return { {name="Blizzard"}, {name="Modern"}, {name="Minimal"} }
+    end, function() return ns.db.skin or "Blizzard" end, function(item)
+        ns.db.skin = item.name
+        W.ApplySkin()
+        ns.RefreshWindow()
+    end, "Changes the window and tracker together. In combat, the new style waits until the fight ends."))
     Section("Blessing Bar")
     Add(W.Check(current, "Lock bar", function() return ns.db.locked end, function(v) ns.db.locked = v end,
         "Stops the bar being dragged."))

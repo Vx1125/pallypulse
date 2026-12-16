@@ -145,6 +145,7 @@ ns.OATH = {
 }
 
 ns.DEFAULTS = {
+    skin = "Blizzard",
     refresh = 300,   -- seconds remaining below which a blessing counts as "needs refresh"
     scale = 1,
     locked = false,

@@ -210,6 +210,7 @@ local function BuildSmart()
     s.what:SetWordWrap(false)
     s.what:Hide()
     -- These labels share the existing secure button. No new cast bindings.
+    s.rim = W.IconRim(s, s.icon, 54)
     s.action = W.Text(s, 13, S.gold, "LEFT", S.head)
     s.action:SetPoint("TOPLEFT", 49, -6); s.action:SetWidth(153); s.action:SetWordWrap(false)
     s.detail = W.Text(s, 10, S.text)
@@ -1257,11 +1258,18 @@ function ns.RefreshBar()
     else
         ns.layoutDirty = true
     end
+    s.rim:SetShown(s.focus and W.SkinName() == "Blizzard" or false)
     if s.focus then
+        local palette = W.Finish()
+        if s.SetBackdropColor then
+            local bg = palette.base
+            s:SetBackdropColor(bg[1],bg[2],bg[3],ns.db.barAlpha or .85)
+            s:SetBackdropBorderColor(unpack(bar.idle and palette.edge or palette.accent))
+        end
         -- Only cosmetic text changes while locked down. Never infer a live buff count.
         s.what:Hide(); s.count:Hide(); s.timer:SetText("")
         local title, detail = bar.line1:GetText() or "", bar.line2:GetText() or ""
-        local color = S.gold
+        local color = palette.accent
         if ns.preview then
             title, detail = "Test mode", "Smart Buff paused"
             s.check:Hide()

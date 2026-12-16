@@ -168,6 +168,10 @@ local function Cell(parent, w, h)
     c.icon = c:CreateTexture(nil, "ARTWORK")
     c.icon:SetPoint("TOPLEFT", 1, -1); c.icon:SetPoint("BOTTOMRIGHT", -1, 1)
     c.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    if w == h then
+        local rim = W.IconRim(c, c.icon, math.floor(w * 1.55))
+        rim:SetAlpha(.63)
+    end
     c.plus = W.Text(c, 14, S.dim, "CENTER", S.num)
     c.plus:SetAllPoints(); c.plus:SetText("+")
     c:SetScript("OnLeave", function(self)
@@ -233,7 +237,7 @@ local function ShowTab(name)
     for k, p in pairs(panels) do p:SetShown(k == name) end
     for k, t in pairs(tabs) do
         local on = k == name
-        t.text:SetTextColor(unpack(on and S.gold or S.dim))
+        t.text:SetTextColor(unpack(on and W.Finish().accent or S.dim))
         t.line:SetShown(on)
         t.fill:SetShown(on)
     end
@@ -252,6 +256,9 @@ local function BuildTitle()
     grain:SetAlpha(.35)
     local tb = CreateFrame("Frame", nil, win)
     tb:SetPoint("TOPLEFT", 4, -2); tb:SetPoint("TOPRIGHT", -4, -2); tb:SetHeight(TITLE_H - 4)
+    -- Keep the controls above a client-provided portrait panel.
+    local level = win:GetFrameLevel()+6
+    tb:SetFrameLevel(level)
     local title = W.Heading(tb, 17)
     local crest = tb:CreateTexture(nil, "ARTWORK")
     crest:SetSize(34, 34); crest:SetPoint("LEFT", 7, 0)
@@ -283,12 +290,29 @@ local function BuildTitle()
         t:AddLine("Temporary raid assignments. Smart Buff and group sync pause during the preview.", 0.7, 0.7, 0.7, true)
     end)
     W.MakeDraggable(win, tb, "win", false)
+    W.Decorate(function(p, name)
+        local native = name == "Blizzard" and win.shell
+        if win.shell then win.shell:SetShown(native and true or false) end
+        band:SetShown(not native); band:SetColorTexture(unpack(p.top))
+        grain:SetShown(not native and name == "Blizzard")
+        title:SetShown(not native); title:SetTextColor(unpack(p.accent))
+        crest:SetShown(not native and name ~= "Minimal")
+        ring:SetShown(not native and name == "Blizzard")
+        title:ClearAllPoints()
+        title:SetPoint("LEFT", tb, "LEFT", name == "Minimal" and 8 or 51, 8)
+        win.sub:ClearAllPoints()
+        win.sub:SetPoint("LEFT",tb,"LEFT", native and 67 or (name == "Minimal" and 8 or 51), -10)
+        close:ClearAllPoints(); close:SetPoint("TOPRIGHT",tb,"TOPRIGHT",0,native and 6 or -8)
+        ready:ClearAllPoints(); ready:SetPoint("RIGHT",tb,"RIGHT",-119,native and -10 or 0)
+        win.testBtn:ClearAllPoints(); win.testBtn:SetPoint("LEFT",ready,"RIGHT",6,0)
+    end)
 
     local icons = { blessings = ns.BY_KEY.KINGS.icon, players = "Interface\\Icons\\Spell_Holy_PrayerOfHealing",
         group = "Interface\\Icons\\INV_Misc_Note_01", options = "Interface\\Icons\\Trade_Engineering" }
     local x = PAD
     for _, t in ipairs({ { "blessings", "Blessings" }, { "players", "Players" }, { "group", "Versions" }, { "options", "Options" } }) do
         local b = CreateFrame("Button", nil, win)
+        b:SetFrameLevel(level)
         b.text = W.Text(b, 12, S.dim, "CENTER", S.head)
         b.text:SetPoint("CENTER", 11, 0)
         b.fill = b:CreateTexture(nil, "BACKGROUND")
@@ -301,7 +325,14 @@ local function BuildTitle()
         b:SetPoint("TOPLEFT", x, -TITLE_H)
         b.line = b:CreateTexture(nil, "ARTWORK")
         b.line:SetPoint("BOTTOMLEFT", 6, 1); b.line:SetPoint("BOTTOMRIGHT", -6, 1); b.line:SetHeight(2)
-        b.line:SetColorTexture(S.gold[1], S.gold[2], S.gold[3], 1)
+        W.Decorate(function(p,name)
+            b.line:SetColorTexture(unpack(p.accent))
+            b.fill:SetColorTexture(unpack(p.tint))
+            icon:SetShown(name ~= "Minimal")
+            b.text:ClearAllPoints()
+            b.text:SetPoint("CENTER",name == "Minimal" and 0 or 11,0)
+            b.text:SetTextColor(unpack(current == t[1] and p.accent or S.dim))
+        end)
         W.Highlight(b)
         b:SetScript("OnClick", function()
             if current ~= t[1] and PlaySound and SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_TAB then
@@ -328,6 +359,7 @@ end
 local function BuildBlessings(P)
     local strip = W.Panel(P, WIDTH - 2 * PAD, 46, nil, S.panel)
     strip:SetPoint("TOPLEFT", PAD, -TOP)
+    W.Surface(strip,"inset")
     local function metric(i, label, click, tip)
         local b = CreateFrame("Button", nil, strip)
         local w = math.floor((WIDTH - 2 * PAD) / 3)
@@ -1196,14 +1228,8 @@ end
 -- ---------------------------------------------------------------------------
 local function Build()
     win = W.Panel(UIParent, WIDTH, 200, "PallyPulseWindow")
-    -- The inset surrounds the existing grid without changing its hit targets.
-    if win.SetBackdrop then
-        win:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14,
-            insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-        win:SetBackdropColor(1, 1, 1, 1)
-        win:SetBackdropBorderColor(0.88, 0.74, 0.49, 1)
-    end
+    W.Surface(win, "window")
+    win.shell = W.PortraitShell(win)
     win:SetFrameStrata("DIALOG")
     win:SetClampedToScreen(true)
     win:SetToplevel(true)
@@ -1214,6 +1240,7 @@ local function Build()
     for _, name in ipairs({ "blessings", "players", "group", "options" }) do
         local p = CreateFrame("Frame", nil, win)
         p:SetAllPoints(win)
+        p:SetFrameLevel(win:GetFrameLevel()+5)
         p:Hide()
         panels[name] = p
     end
@@ -1345,7 +1372,7 @@ local function ShowWelcome()
     tinsert(UISpecialFrames, "PallyPulseWelcome")
     local band = welcome:CreateTexture(nil, "BACKGROUND", nil, 1)
     band:SetPoint("TOPLEFT", 1, -1); band:SetPoint("TOPRIGHT", -1, -1); band:SetHeight(24)
-    band:SetColorTexture(unpack(S.header))
+    W.Decorate(function(p) band:SetColorTexture(unpack(p.top)) end)
     local t = W.Text(welcome, 13, S.gold, "LEFT", S.head)
     t:SetPoint("TOPLEFT", 10, -6); t:SetText("PallyPulse")
     local function Done() ns.db.welcomed = true; welcome:Hide() end

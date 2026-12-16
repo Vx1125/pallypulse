@@ -219,6 +219,7 @@ function ns.SetPreview(on)
     if (not not ns.preview) == (not not on) then return end
     HookBar()
     SwapPreview(on)
+    ns.W.ApplySkin()
     ns.preview = on and true or false
     if ns.preview then Seed() end
     if ns.ApplyBarVisibility then ns.ApplyBarVisibility() end
