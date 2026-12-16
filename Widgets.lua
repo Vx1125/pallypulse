@@ -425,12 +425,9 @@ function W.KeyBind(parent, label, command, tip)
         if InCombatLockdown() then Stop() return end
         local mod = (IsAltKeyDown() and "ALT-" or "") .. (IsControlKeyDown() and "CTRL-" or "") .. (IsShiftKeyDown() and "SHIFT-" or "")
         local chord = mod .. key
+        -- Like Blizzard's Key Bindings: the new key takes over from whatever used it.
         local owner = GetBindingAction and GetBindingAction(chord)
-        if owner and owner ~= "" and owner ~= command then
-            if f.onBinding then f.onBinding("Key already in use. Try another key.", S.warn) end
-            Stop()
-            return
-        end
+        local replaced = owner and owner ~= "" and owner ~= command and (_G["BINDING_NAME_" .. owner] or owner) or nil
         local old = { GetBindingKey(command) }
         if not SetBinding(chord, command) then
             if f.onBinding then f.onBinding("Could not bind that key. Try another.", S.warn) end
@@ -444,7 +441,9 @@ function W.KeyBind(parent, label, command, tip)
         end
         Save()
         Stop()
-        if f.onBinding then f.onBinding("Key set. Open Blessings to get started.", S.good) end
+        if f.onBinding then
+            f.onBinding(replaced and ("Replaced: " .. replaced) or "Key set. Open Blessings to get started.", replaced and S.warn or S.good)
+        end
     end
 
     -- bound: muted gold; not bound: grey
@@ -461,7 +460,7 @@ function W.KeyBind(parent, label, command, tip)
         if btn == "RightButton" then
             if capturing then Stop() return end
             ClearAll(); Save(); f:Refresh()
-            if f.onBinding then f.onBinding("Click Not bound, then press an unused key.", S.dim) end
+            if f.onBinding then f.onBinding("Click Not bound, then press a key.", S.dim) end
             return
         end
         if capturing then Stop() return end
