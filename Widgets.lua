@@ -181,6 +181,25 @@ function W.Button(parent, label, w, h, onClick)
     return b
 end
 
+-- Use Blizzard controls for window commands so UI skins can style them.
+-- Keep a small fallback for clients without the standard panel template.
+function W.Command(parent, label, w, h, click)
+    local ok, b = pcall(CreateFrame, "Button", nil, parent, "UIPanelButtonTemplate")
+    if not ok or not b then return W.Button(parent, label, w, h, click) end
+    b:SetSize(w, h)
+    b:SetText(label)
+    b:SetScript("OnClick", click)
+    return b
+end
+
+function W.Highlight(button)
+    local h = button:CreateTexture(nil, "HIGHLIGHT")
+    h:SetAllPoints()
+    h:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+    h:SetBlendMode("ADD")
+    h:SetAlpha(.36)
+end
+
 -- Small close "x": dim, gold on hover.
 function W.CloseButton(parent, onClick)
     local b = CreateFrame("Button", nil, parent)

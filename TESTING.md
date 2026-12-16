@@ -39,3 +39,13 @@ Run the offline checks from the repository root with `lua5.1 tests/regression.lu
 - The Blessings header shows your missing and expiring players, observed group readiness and assigned tanks. Click the first two to filter or restore the Players list. The Oath count indicates planned targets only.
 - Try the shortcut with the spellbook and pet tabs visible. Check for collisions at your normal scale. Confirm the first-run binding control rejects occupied keys.
 - Verify estimates during a pull, including combat entry with the window open. Switch all four tracker displays outside combat. Check that the original display is retained after reload.
+
+## Raid frame compatibility
+
+Test once with Blizzard frames and once with each installed replacement. The offline tests cover representative frame shapes, not installed addon releases.
+
+- In Options → Appearance, turn on Show blessing icons. Third-party frames always pass clicks through. Existing profiles may have Blizzard icon clicking enabled. Turn it off when using click healing on Blizzard frames.
+- On EllesmereUI try party, self, grouped raid and flat raid. Try small frame sizes, both edges, and changing group layouts. Check that primary heals, mouseover, right-click and modifiers still work underneath the indicator.
+- With ElvUI, Cell, Grid2, VuhDo or HealBot, run /pulse debug frames outside combat after joining a group. Check that no pet, preview or target frames are listed.
+- Start combat, change groups, finish combat, then check for blocked actions, duplicate icons and stale targets. New overlays and click changes wait for combat to finish.
+- Open Blessings with a duplicate. Check that Fix duplicates appears, respects locked choices, and disappears after resolution. Sync acknowledges the request being sent, not peer receipt.

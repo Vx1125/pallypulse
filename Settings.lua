@@ -13,7 +13,7 @@ local depsUpdate      -- set by BuildOptions: re-checks settings that depend on 
 -- ---------------------------------------------------------------------------
 local PROFILE_KEYS = {
     "locked", "barLayout", "fadeIdle", "auraButton", "sealButton", "showMinimap", "scale", "winScale",
-    "rowWidth", "growUp", "rowTimers", "frameIcons", "frameIconSize", "frameIconClick", "refresh",
+    "rowWidth", "growUp", "rowTimers", "frameIcons", "frameIconSize", "iconsLeft", "frameIconClick", "refresh",
     "greaterMin", "reagentWarn", "rfReminder", "idleOath", "autoOath", "chatRequests", "compat", "readyCheck",
     "readyCheckRaid", "rcScale", "oathSound", "readyCheckSound", "alertSoundName", "font", "auraPrefer",
     "barMode", "rowHeight", "iconSize", "barAlpha", "barClassNames", "hideEmptyClasses",
@@ -306,15 +306,20 @@ function ns.BuildOptions(P, top)
     Add(W.Check(current, "Show blessing icons", function() return ns.db.frameIcons end,
         function(v) ns.db.frameIcons = v; if ns.RefreshFrameIcons then ns.RefreshFrameIcons() end end,
         "Your blessing on each party and raid frame, with time left."))
-    local fc = W.Check(current, "Click icon to bless", function() return ns.db.frameIconClick ~= false end,
+    local fc = W.Check(current, "Click to bless on Blizzard frames", function() return ns.db.frameIconClick == true end,
         function(v) ns.db.frameIconClick = v; if ns.RefreshFrameIcons then ns.RefreshFrameIcons() end end,
-        "Casts your blessing on that player. Works in combat.")
+        "Uses the icon area for blessing clicks. Leave off for click healing. Third-party frames always pass clicks through.")
     Add(fc)
-    local fs = W.Stepper(current, "Raid icon size", function() return ns.db.frameIconSize or 22 end,
+    local left = W.Check(current, "Icons on the left", function() return ns.db.iconsLeft end,
+        function(v) ns.db.iconsLeft = v; ns.RefreshFrameIcons() end,
+        "Move icons away from your healing indicators. Changes apply outside combat.")
+    Add(left)
+    local fs = W.Stepper(current, "Raid icon size", function() return ns.db.frameIconSize or 18 end,
         function(v) ns.db.frameIconSize = v; if ns.RefreshFrameIcons then ns.RefreshFrameIcons() end end,
         2, 14, 40, Px)
     Add(fs)
     local function Icons() return ns.db.frameIcons end
+    Dep(left, Icons, "Turn on Show blessing icons.")
     Dep(fc, Icons, "Turn on Show blessing icons.")
     Dep(fs, Icons, "Turn on Show blessing icons.")
 

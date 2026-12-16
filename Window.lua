@@ -117,6 +117,7 @@ local function OpenPicker(anchor, options, cur, onPick)
     if not picker then
         picker = W.Panel(UIParent, 10, 10)
         picker:SetFrameStrata("FULLSCREEN_DIALOG")
+        picker:SetClampedToScreen(true)
         picker:Hide()
         picker.btns = {}
         W.AutoClose(picker)
@@ -245,6 +246,10 @@ local function BuildTitle()
     local band = win:CreateTexture(nil, "BACKGROUND", nil, 1)
     band:SetPoint("TOPLEFT", 1, -1); band:SetPoint("TOPRIGHT", -1, -1); band:SetHeight(TITLE_H - 2)
     band:SetColorTexture(unpack(S.header))
+    local grain = win:CreateTexture(nil, "BACKGROUND", nil, 2)
+    grain:SetAllPoints(band)
+    grain:SetTexture("Interface\\DialogFrame\\UI-DialogBox-Background-Dark")
+    grain:SetAlpha(.35)
     local tb = CreateFrame("Frame", nil, win)
     tb:SetPoint("TOPLEFT", 4, -2); tb:SetPoint("TOPRIGHT", -4, -2); tb:SetHeight(TITLE_H - 4)
     local title = W.Heading(tb, 17)
@@ -270,7 +275,7 @@ local function BuildTitle()
     win.testBtn = W.Button(tb, "Test mode", 80, 18, function() if ns.TogglePreview then ns.TogglePreview() end end)
     win.testBtn:SetPoint("RIGHT", close, "LEFT", -6, 0)
     win.testBtn.keepColor = true
-    local ready = W.Button(tb, "Ready check", 92, 21, function() ns.ToggleReadyCheck() end)
+    local ready = W.Command(tb, "Buff check", 98, 23, function() ns.ToggleReadyCheck() end)
     ready:SetPoint("RIGHT", win.testBtn, "LEFT", -6, 0)
     W.Tip(ready, function(t) t:AddLine("Inspect raid buffs outside combat. Does not start a group ready check.", 1, .82, 0, true) end)
     W.Tip(win.testBtn, function(t)
@@ -297,7 +302,13 @@ local function BuildTitle()
         b.line = b:CreateTexture(nil, "ARTWORK")
         b.line:SetPoint("BOTTOMLEFT", 6, 1); b.line:SetPoint("BOTTOMRIGHT", -6, 1); b.line:SetHeight(2)
         b.line:SetColorTexture(S.gold[1], S.gold[2], S.gold[3], 1)
-        b:SetScript("OnClick", function() ShowTab(t[1]) end)
+        W.Highlight(b)
+        b:SetScript("OnClick", function()
+            if current ~= t[1] and PlaySound and SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_TAB then
+                pcall(PlaySound, SOUNDKIT.IG_CHARACTER_INFO_TAB)
+            end
+            ShowTab(t[1])
+        end)
         b:SetScript("OnEnter", function(self) if current ~= t[1] then self.text:SetTextColor(unpack(S.text)) end end)
         b:SetScript("OnLeave", function(self) if current ~= t[1] then self.text:SetTextColor(unpack(S.dim)) end end)
         tabs[t[1]] = b
@@ -330,6 +341,7 @@ local function BuildBlessings(P)
         rail:SetColorTexture(.06,.05,.04,1)
         b.fill = b:CreateTexture(nil, "ARTWORK")
         b.fill:SetHeight(3); b.fill:SetPoint("LEFT", rail)
+        W.Highlight(b)
         b:SetScript("OnClick", click)
         b:SetScript("OnEnter", function(self)
             h:SetTextColor(unpack(S.gold))
@@ -658,27 +670,38 @@ local function BuildBlessings(P)
     end)
     cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
     P.coverBtn = cb
+    P.fix = W.Command(P, "Fix duplicates", 110, 22, function() ns.RepairConflicts() end)
+    P.fix:SetPoint("BOTTOMRIGHT", -PAD, 39)
+    W.Tip(P.fix, function(t)
+        t:AddLine("Reassign unlocked duplicates when every player keeps their current coverage.", 1, .82, 0, true)
+    end)
 
-    local ok, auto = pcall(CreateFrame, "Button", nil, P, "UIPanelButtonTemplate")
-    if ok then
-        auto:SetSize(96, 22); auto:SetText("Auto-assign")
-        auto:SetScript("OnClick", function() ns.AutoAssign() end)
-    else auto = W.Button(P, "Auto-assign", 96, 22, function() ns.AutoAssign() end) end
+    local auto = W.Command(P, "Auto-assign", 96, 24, function() ns.AutoAssign() end)
     auto:SetPoint("BOTTOMLEFT", PAD - 2, 10)
-    local presets = W.Button(P, "Presets", 72, 22, function(self) ns.TogglePresetMenu(self) end)
+    local presets = W.Command(P, "Presets", 72, 22, function(self) ns.TogglePresetMenu(self) end)
     presets:SetPoint("LEFT", auto, "RIGHT", 2, 0)
     StaticPopupDialogs["PALLYPULSE_CLEAR"] = {
         text = "Clear all assignments?", button1 = YES or "Yes", button2 = NO or "No",
         OnAccept = function() ns.ClearAll() end,
         timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
     }
-    local clear = W.Button(P, "Clear", 60, 22, function() StaticPopup_Show("PALLYPULSE_CLEAR") end)
+    local clear = W.Command(P, "Clear", 60, 22, function() StaticPopup_Show("PALLYPULSE_CLEAR") end)
     clear:SetPoint("LEFT", presets, "RIGHT", 2, 0)
     P.preset = W.Text(P, 11, S.gold, "LEFT")
-    P.preset:SetPoint("LEFT", clear, "RIGHT", 8, 0); P.preset:SetWidth(108); P.preset:SetWordWrap(false)
-    local announce = W.Button(P, "Announce", 84, 22, function() ns.Announce() end)
+    P.preset:SetPoint("LEFT", clear, "RIGHT", 8, 0); P.preset:SetWidth(115); P.preset:SetWordWrap(false)
+    local announce = W.Command(P, "Announce", 84, 22, function() ns.Announce() end)
     announce:SetPoint("BOTTOMRIGHT", -PAD + 2, 10)
-    local sync = W.Button(P, "Sync", 56, 22, function() ns.RequestSync() end)
+    local sync = W.Command(P, "Sync", 70, 22, function(self)
+        if ns.preview or not IsInGroup() then return end
+        ns.RequestSync()
+        self:SetText("Sent")
+        self:Disable()
+        C_Timer.After(3, function() self:SetText("Sync"); self:Enable() end)
+    end)
+    W.Tip(sync, function(t)
+        t:AddLine(ns.preview and "Sync is paused in test mode." or
+            (IsInGroup() and "Request current assignments from the group." or "Join a group to sync."), 1, .82, 0, true)
+    end)
     sync:SetPoint("RIGHT", announce, "LEFT", -2, 0)
     W.Tip(auto, function(t)
         t:AddLine("Auto-assign", 1, 1, 1)
@@ -807,17 +830,18 @@ local function RefreshBlessings(P)
     local ncon = #conflicts
     local gaps, ngap = ns.AssignmentGaps()
     P.gaps = gaps
+    P.fix:SetShown(ncon > 0 and not InCombatLockdown())
     if #ns.paladins == 0 then
         P.status:SetText(""); P.cover:SetText("")
     else
         if ncon > 0 then
-            P.status:SetText(("|T%s:12|t %d assignment conflict%s"):format(W.NOTREADY, ncon, ncon == 1 and "" or "s"))
+            P.status:SetText(("|T%s:12|t %d duplicate%s"):format(W.NOTREADY, ncon, ncon == 1 and "" or "s"))
             P.status:SetTextColor(unpack(S.bad))
         else
             P.status:SetText(("|T%s:12|t No duplicates"):format(W.READY)); P.status:SetTextColor(unpack(S.good))
         end
         if ngap > 0 then
-            P.cover:SetText(("|T%s:12|t %d required blessing%s unassigned"):format(W.WAITING, ngap, ngap == 1 and "" or "s"))
+            P.cover:SetText(("|T%s:12|t %d unassigned blessing%s"):format(W.WAITING, ngap, ngap == 1 and "" or "s"))
             P.cover:SetTextColor(unpack(S.other))
         else
             P.cover:SetText(("|T%s:12|t Assignments complete"):format(W.READY)); P.cover:SetTextColor(unpack(S.good))
@@ -841,7 +865,7 @@ local function BuildPlayers(P)
     -- totals for the whole group (every paladin's blessings, not only yours)
     P.summary = W.Text(P, 11, S.text, "LEFT")
     P.summary:SetPoint("TOPLEFT", PAD, -(TOP + 7))
-    P.filter = W.Button(P, "Needs my buff", 108, 21, function()
+    P.filter = W.Command(P, "Needs my buff", 108, 21, function()
         needsOnly = not needsOnly
         P.list:SetVerticalScroll(0)
         ns.RefreshWindow()
@@ -1004,7 +1028,7 @@ local function RefreshPlayers(P)
     P.summary:SetText(("%d players  ·  %s%d|r Buffed  ·  %s%d|r Missing  ·  %s%d|r Unavailable"):format(
         #items, W.Hex(unpack(S.good)), nOk, W.Hex(unpack(nNeed > 0 and S.bad or S.dim)), nNeed, W.Hex(unpack(S.off)), nOff))
     if InCombatLockdown() then P.summary:SetText("Combat   •   Estimated timers only. Coverage updates after combat.") end
-    P.filter:SetText(needsOnly and "Show everyone" or "Needs my buff")
+    P.filter:SetText(needsOnly and "Show all" or "Needs my buff")
     P.filter:SetShown(not InCombatLockdown())
     if needsOnly and not InCombatLockdown() then
         P.summary:SetText(#items == 0 and "No outstanding blessings" or ("%d need your blessing or a refresh"):format(#items))
@@ -1107,7 +1131,7 @@ local function BuildGroup(P)
         r.stat = W.Text(r, 11, S.dim); r.stat:SetPoint("LEFT", 384, 0); r.stat:SetWidth(100); r.stat:SetWordWrap(false)
     end)
     P.footer = W.Text(P, 11, S.dim)
-    P.refresh = W.Button(P, "Refresh", 80, 22, function() ns.RequestVersions() end)
+    P.refresh = W.Command(P, "Refresh", 80, 22, function() ns.RequestVersions() end)
 end
 
 local function RefreshGroup(P)
@@ -1181,6 +1205,7 @@ local function Build()
         win:SetBackdropBorderColor(0.88, 0.74, 0.49, 1)
     end
     win:SetFrameStrata("DIALOG")
+    win:SetClampedToScreen(true)
     win:SetToplevel(true)
     win:Hide()
     ns.win = win
@@ -1331,7 +1356,7 @@ local function ShowWelcome()
     local help = W.Text(welcome, 11, S.text)
     help:SetWidth(270); help:SetPoint("TOPLEFT", 16, -69)
     help:SetText("Pick an unused key, then open Blessings and choose Auto-assign. Press once per cast.\n\nType /pulse to reopen the window.")
-    local opt = W.Button(welcome, "Open blessings", 130, 22, function()
+    local opt = W.Command(welcome, "Open blessings", 130, 22, function()
         Done()
         win:Show(); ShowTab("blessings")
     end)

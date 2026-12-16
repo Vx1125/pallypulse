@@ -204,4 +204,5 @@ ns.db.override.Alice={Bob="WISDOM"}
 ns.db.autoOverride.Alice={Cara="KINGS"}
 ns.ClearAll()
 check(not ns.db.override.Alice and not ns.db.autoOverride.Alice and not ns.oath.Alice,"Clear All removes local overrides and Oath")
+assert(loadfile("tests/frames.lua"))()(ns,check)
 print(count.." checks passed")

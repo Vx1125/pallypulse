@@ -1165,7 +1165,7 @@ end
 -- player, party1-4, raid1-40 (not pets, target, focus or nameplates)
 function ns.IsGroupUnit(unit)
     if type(unit) ~= "string" then return false end
-    return unit == "player" or unit:find("^party%d") ~= nil or unit:find("^raid%d") ~= nil
+    return unit == "player" or unit:find("^party%d+$") ~= nil or unit:find("^raid%d+$") ~= nil
 end
 
 -- Other paladins giving the same blessing to this class as pal (a wasted cast).

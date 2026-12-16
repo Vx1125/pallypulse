@@ -15,19 +15,29 @@ local S, W = ns.STYLE, ns.W
 -- combat too ("Click icon to bless"). It's a secure button set up out of combat, with a fixed
 -- place (the blessing icon is always the rightmost), so nothing about it changes in combat.
 
-local overlays = {}      -- blizzard frame -> overlay
+local stock = {}
+local overlays = setmetatable({}, { __mode = "k" })
 
 local frameList = {}
-local lastListBuild = 0
+local lastListBuild = -100
 
 local function Enabled() return ns.db and ns.db.frameIcons end
-local function Size() return (ns.db and ns.db.frameIconSize) or 22 end
+local function Size(f)
+    local sz = tonumber(ns.db and ns.db.frameIconSize) or 18
+    if f then
+        sz = math.min(sz, f:GetHeight()-4, f:GetWidth() * 0.32)
+    end
+    return math.floor(math.min(sz, 40))
+end
+local function Anchor()
+    return ns.db.iconsLeft and "LEFT" or "RIGHT", ns.db.iconsLeft and 3 or -3
+end
 
 -- Group frames from other addons (ElvUI, Cell, VuhDo, Grid2, HealBot, Plexus...). They're found
 -- by what they are, not by name lists per addon: a button with a party or raid "unit"
 -- attribute that sits in a secure group header, or whose name says it's a group frame.
--- Walking every frame isn't free, so this runs only when the group changes or every 30 s.
-local GROUP_NAMES = { "^ElvUF_Party", "^ElvUF_Raid", "^Vd%d", "^VuhDo", "^HealBot", "^Grid2", "^Grid",
+-- Walking every frame isn't free, so this runs after roster changes or every two minutes, outside combat.
+local GROUP_NAMES = { "^ERFPartyHeader", "^ERFPartySelfButton$", "^ERFFlatHeader", "^ERFGroupHeader", "^ElvUF_Party", "^ElvUF_Raid", "^Vd%d", "^VuhDo", "^HealBot", "^Grid2", "^Grid",
                       "^Cell", "^Plexus", "^SUFHeader", "^oUF_.*[Pp]arty", "^oUF_.*[Rr]aid", "^Lime", "^ShadowedUF" }
 local thirdParty, lastThirdScan, needThird, lastRoster = {}, 0, true, 0
 local function InGroupHeader(f)
@@ -39,22 +49,25 @@ local function InGroupHeader(f)
     end)
     return ok and v
 end
+local function GroupButton(f)
+    if not f.GetObjectType or f:GetObjectType() ~= "Button" or not f.GetAttribute then return false end
+    local u = f:GetAttribute("unit")
+    if not ns.Readable(u) or not ns.IsGroupUnit(u) then return false end
+    local name = f:GetName() or ""
+    if name:find("^PallyPulse") or name:lower():find("preview") then return false end
+    if InGroupHeader(f) then return true end
+    for _, pat in ipairs(GROUP_NAMES) do if name:find(pat) then return true end end
+    return false
+end
 local function ScanThirdParty(known)
     wipe(thirdParty)
     if not EnumerateFrames then return end
     pcall(function()
         local f = EnumerateFrames()
         while f do
-            if not known[f] and f.GetObjectType and f:GetObjectType() == "Button" and f.GetAttribute then
-                local ok, u = pcall(f.GetAttribute, f, "unit")
-                if ok and ns.IsGroupUnit(u) then
-                    local name = f.GetName and f:GetName() or ""
-                    local match = name:find("^PallyPulse") == nil and InGroupHeader(f)
-                    if not match and name ~= "" and not name:find("^PallyPulse") then
-                        for _, pat in ipairs(GROUP_NAMES) do if name:find(pat) then match = true break end end
-                    end
-                    if match then thirdParty[#thirdParty + 1] = f end
-                end
+            if not known[f] then
+                local ok, match = pcall(GroupButton, f)
+                if ok and match then thirdParty[#thirdParty + 1] = f end
             end
             f = EnumerateFrames(f)
         end
@@ -65,7 +78,9 @@ end
 -- Every Blizzard unit frame we know how to decorate, if it exists on this client, plus HealKit's
 -- and other group frame addons' (above).
 local function BuildFrameList()
+    if InCombatLockdown() then return end
     wipe(frameList)
+    wipe(stock)
     local known = {}
     local function add(f) if f and f.GetObjectType and not known[f] then known[f] = true; frameList[#frameList + 1] = f end end
     for i = 1, 5 do add(_G["CompactPartyFrameMember" .. i]) end
@@ -73,6 +88,20 @@ local function BuildFrameList()
     for g = 1, 8 do for m = 1, 5 do add(_G["CompactRaidGroup" .. g .. "Member" .. m]) end end
     for i = 1, 4 do add(_G["PartyMemberFrame" .. i]) end                         -- classic portrait frames
     if PartyFrame then for i = 1, 4 do add(PartyFrame["MemberFrame" .. i]) end end  -- modern portrait frames
+    for _, f in ipairs(frameList) do stock[f] = true end
+    -- EllesmereUI uses named secure headers and a separate player button.
+    -- Read children only. Never set attributes on another addon's buttons.
+    local function header(h, limit)
+        if not h or not h.GetAttribute then return end
+        for i = 1, limit do
+            local ok, child = pcall(h.GetAttribute, h, "child" .. i)
+            if ok and type(child) == "table" then add(child) end
+        end
+    end
+    header(_G.ERFPartyHeader, 5)
+    header(_G.ERFFlatHeader, 40)
+    for i = 1, 8 do header(_G["ERFGroupHeader" .. i], 5) end
+    add(_G.ERFPartySelfButton)
     -- HealKit (it hides Blizzard's group frames and keeps its own unit buttons in HealKit.cells;
     -- its preview cells are skipped)
     local hk = _G.HealKit
@@ -87,16 +116,30 @@ local function BuildFrameList()
         needThird = false; ScanThirdParty(known)
     end
     for _, f in ipairs(thirdParty) do add(f) end
+    for f, o in pairs(overlays) do
+        if not known[f] then
+            o:Hide()
+            if o.click then o.click:EnableMouse(false); o.click.on = false end
+        end
+    end
     lastListBuild = GetTime()
 end
 
 local function FrameUnit(f)
-    local u = f.displayedUnit or f.unit
+    local u = f.displayedUnit
+    if not ns.Readable(u) then return end
+    if not u then u = f.unit end
+    if not stock[f] and f.GetAttribute then
+        local ok, token = pcall(f.GetAttribute, f, "unit")
+        if not ok or not ns.Readable(token) then return end
+        if token then u = token end
+    end
+    if not ns.Readable(u) then return end
     if not u and f.GetAttribute then
         local ok, v = pcall(f.GetAttribute, f, "unit")
         if ok then u = v end
     end
-    return u
+    if ns.Readable(u) and ns.IsGroupUnit(u) then return u end
 end
 
 -- ---------------------------------------------------------------------------
@@ -140,6 +183,10 @@ end
 local function SetClick(o, f, unit, spell)
     if InCombatLockdown() then return end
     local b = o.click
+    if not stock[f] or ns.db.frameIconClick ~= true or ns.preview or not unit or not spell then
+        if b and b.on then b:SetAttribute("type1", nil); b:EnableMouse(false); b.on = false end
+        return
+    end
     if not b then
         if not spell then return end
         -- parented to Blizzard's frame, not the overlay, so the overlay can still be shown
@@ -153,11 +200,13 @@ local function SetClick(o, f, unit, spell)
         o.click = b
     end
     local on = spell and unit and ns.db.frameIconClick ~= false and true or false
-    local sz = Size()
-    if b.sz ~= sz then
+    local sz = o.size
+    local side, offset = Anchor()
+    if b.sz ~= sz or b.side ~= side then
         b:SetSize(sz, sz)
         b:ClearAllPoints()
-        b:SetPoint("RIGHT", f, "RIGHT", -4, 0)
+        b:SetPoint(side, f, side, offset, 0)
+        b.side = side
         b.sz = sz
     end
     if b.on ~= on or b.unit ~= unit or b.spell ~= spell then
@@ -170,8 +219,7 @@ local function SetClick(o, f, unit, spell)
     end
 end
 
-local function Resize(o)
-    local sz = Size()
+local function Resize(o, sz)
     for _, s in ipairs({ o.bless, o.hand, o.oath }) do
         s:SetSize(sz, sz)
         s.timer:SetFont(S.num, math.max(9, math.floor(sz * 0.42)), "OUTLINE")
@@ -182,11 +230,18 @@ end
 
 -- Lay out the visible slots from the right edge inward, vertically centred.
 local function Place(o, slots)
-    local x = -4
-    for _, s in ipairs(slots) do
-        s:ClearAllPoints()
-        s:SetPoint("RIGHT", o, "RIGHT", x, 0)
-        x = x - (o.size + 2)
+    local side, x = Anchor()
+    if InCombatLockdown() and o.side then side, x = o.side, o.offset end
+    o.side, o.offset = side, x
+    local room = math.floor(o:GetWidth() * 0.50)
+    for i, s in ipairs(slots) do
+        if i > 1 and math.abs(x) + o.size > room then
+            s:Hide()
+        else
+            s:ClearAllPoints()
+            s:SetPoint(side, o, side, x, 0)
+            x = x + (x < 0 and -1 or 1) * (o.size + 2)
+        end
     end
 end
 
@@ -197,6 +252,7 @@ local function SetSlot(s, icon, left, missing, far)
     s.icon:SetTexture(icon or W.QUESTION)
     s.icon:SetDesaturated((missing or far) and true or false)
     s.timer:SetText(combat and (left and ("~" .. W.FormatTime(left)) or "?") or (missing and "" or W.FormatTime(left)))
+    if s:GetWidth() < 18 then s.timer:SetText(combat and "?" or "") end
     s.bang:SetShown(missing and true or false)
     local c = (missing and not far) and S.bad or (far and S.dim) or s.border
     s:SetBackdropBorderColor(c[1], c[2], c[3], 1)
@@ -233,15 +289,17 @@ local function UpdateFrame(f)
     local o = overlays[f]
     local unit = f:IsVisible() and FrameUnit(f)
     local e = unit and ns.SafeUnit(UnitExists, unit, false) and EntryForUnit(unit)
-    if not Enabled() or not e then
+    local sz = e and (InCombatLockdown() and o and o.size or Size(f)) or 0
+    if not Enabled() or not e or sz < 10 then
         if o then
             o:Hide()
             SetClick(o, f, nil, nil)
         end
         return
     end
+    if not o and InCombatLockdown() then return end
     o = GetOverlay(f)
-    if o.size ~= Size() then Resize(o) end
+    if o.size ~= sz then Resize(o, sz) end
     o:Show()
 
     local me = ns.Me()
@@ -255,11 +313,16 @@ local function UpdateFrame(f)
         local far = e.name ~= me and ns.InRange and ns.InRange(ns.BY_KEY[key].single, e.unit) == false
         SetSlot(o.bless, ns.BY_KEY[key].icon, left, not left, far)
         slots[#slots + 1] = o.bless
-        local _, single = ns.CastNames(key, e.class)
-        SetClick(o, f, (not e.fake) and unit or nil, single)
+        if not InCombatLockdown() then
+            local single
+            if stock[f] and ns.db.frameIconClick and not e.fake then
+                single = select(2, ns.CastNames(key, e.class))
+            end
+            SetClick(o, f, unit, single)
+        end
     else
         o.bless:Hide()
-        if alive or not key then SetClick(o, f, nil, nil) end   -- dead: keep it, they may be rezzed
+        SetClick(o, f, nil, nil)
     end
 
     -- your Freedom / Protection / Sacrifice
@@ -285,11 +348,22 @@ end
 
 -- units: optional set of unit tokens; only their frames are updated
 function ns.RefreshFrameIcons(units)
+    if InCombatLockdown() then
+        -- Do not create, hide or re-anchor protected click targets during a fight.
+        if not Enabled() then return end
+    end
+    if not Enabled() then
+        for f, o in pairs(overlays) do o:Hide(); SetClick(o, f, nil, nil) end
+        return
+    end
     if GetTime() - lastListBuild > 5 then BuildFrameList() end
     for _, f in ipairs(frameList) do
-        if not units or (f:IsVisible() and units[FrameUnit(f) or ""]) then
-            local ok = pcall(UpdateFrame, f)
-            if not ok and overlays[f] then overlays[f]:Hide() end
+        local ok = pcall(function()
+            if not units or (f:IsVisible() and units[FrameUnit(f) or ""]) then UpdateFrame(f) end
+        end)
+        if not ok and overlays[f] then
+            overlays[f]:Hide()
+            SetClick(overlays[f], f, nil, nil)
         end
     end
 end
@@ -302,11 +376,12 @@ local changed = {}
 driver:RegisterEvent("GROUP_ROSTER_UPDATE")
 driver:RegisterEvent("UNIT_AURA")
 driver:RegisterEvent("PLAYER_ENTERING_WORLD")
+driver:RegisterEvent("PLAYER_REGEN_ENABLED")
 driver:SetScript("OnEvent", function(_, event, unit)
     if event == "UNIT_AURA" then
-        if ns.IsGroupUnit(unit) then changed[unit] = true end
+        if not InCombatLockdown() and ns.IsGroupUnit(unit) then changed[unit] = true end
     else
-        lastListBuild = 0                -- frames may have been created or reassigned
+        lastListBuild = -100                -- frames may have been created or reassigned
         needThird, lastRoster = true, GetTime()
         full = true
     end
@@ -327,13 +402,16 @@ end)
 
 -- /pulse frames: list which Blizzard frames were found, for troubleshooting.
 function ns.DebugFrames()
+    if InCombatLockdown() then ns.Print("Run frame detection after combat.") return end
     needThird, lastThirdScan, lastRoster = true, -100, -100
     BuildFrameList()
     local n = 0
     for _, f in ipairs(frameList) do
         if f:IsVisible() then
             n = n + 1
-            ns.Print(("%s  unit=%s"):format(f:GetName() or "?", tostring(FrameUnit(f))))
+            local o = overlays[f]
+            local mode = o and o.click and o.click.on and "clickable" or "display only"
+            ns.Print(("%s  %s  %s  %dpx"):format(f:GetName() or "Anonymous", tostring(FrameUnit(f)), mode, Size(f)))
         end
     end
     if n == 0 then ns.Print("No party/raid frames found.") end
