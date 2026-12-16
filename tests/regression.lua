@@ -17,6 +17,8 @@ function CreateFrame()
     function f:GetAttribute(k) return self.attr[k] end
     function f:Execute() end
     function f:Show() self.shown=true end
+    function f:SetSize() end
+    function f:SetFrameRef(k,v) self.refs=self.refs or {}; self.refs[k]=v end
     function f:Hide() self.shown=false end
     return f
 end
@@ -56,7 +58,8 @@ function SecureCmdOptionParse(cond)
     return units.target and "1"
 end
 local click
-function SecureHandlerWrapScript(_,_,_,code) click=assert(compile(code)) end
+local wrapped={}
+function SecureHandlerWrapScript(f,_,_,code) local fn=assert(compile(code)); wrapped[f]=fn; if not click then click=fn end end
 C_Timer={After=function(_,fn) timers[#timers+1]=fn end}
 StaticPopupDialogs,SlashCmdList,UISpecialFrames={},{},{}
 local ns={}
@@ -281,5 +284,38 @@ do
     sent={}
     ns.SetOverride("Alice","Cara","KINGS",true)
     check(#sent==1 and sent[1]=="P|Alice|Cara|KINGS","one cell sends one message")
+end
+-- Oath swap key (main tank <-> off-tank in combat)
+do
+    local sw=ns.swapBtn
+    check(sw and wrapped[sw],"swap button wired")
+    ns.FindTanks=function() return {"Bob","Cara"} end
+    ns.oath.Alice="Bob"; ns.oathCap.Alice=true
+    ns.ArmOathSwap()
+    check(sw.attr["sw-n"]==2 and sw.attr["sw-name1"]=="Bob" and sw.attr["sw-name2"]=="Cara","swap slots: holder first, then the other tank")
+    local smart=self
+    combat=true; time=5000
+    self=sw; down=nil
+    wrapped[sw]()
+    check(sw.attr.unit=="party2" and sw.attr["sw-cur"]==2,"first press goes to the other tank")
+    sw.PostClick(sw)
+    ns.auraMemory["Cara|OATH"]=nil
+    events:OnEvent("UNIT_SPELLCAST_SUCCEEDED","player","swapcast",1)
+    check(ns.oath.Alice=="Cara" and ns.auraMemory["Cara|OATH"]==time+3600,"hidden-name swap credits and reassigns the new tank")
+    time=time+1
+    wrapped[sw]()
+    check(sw.attr.unit=="party2","press within the GCD window retries the same tank")
+    time=time+2
+    wrapped[sw]()
+    check(sw.attr.unit=="party1" and sw.attr["sw-cur"]==1,"next press swaps back")
+    self=smart
+    owner={GetFrameRef=function() return sw end}
+    smart.attr["cq-n"]=0; smart.attr["idle-oath"]=true; smart.attr["oath-u"]="party1"; smart.attr["oath-s"]="Oath of Light"
+    sw.attr["sw-cur"]=2
+    units.target=nil
+    click()
+    check(smart.attr.unit1=="party2","Smart Buff idle Oath follows the swap")
+    owner=nil
+    combat=false
 end
 print(count.." checks passed")

@@ -226,6 +226,7 @@ function ns.QueueSmart()
     end
     btn.job = job
     if ns.combatQueueAvailable then ns.ArmCombatQueue(stats.jobs, stats.casts) end
+    ns.ArmOathSwap()
 end
 
 -- Arm on live refresh. PLAYER_REGEN_DISABLED may already be too late.
@@ -397,8 +398,15 @@ local SNIPPET = [=[
     -- 3. Nothing else to do: Oath of Light on your Oath target.
     local ou = self:GetAttribute("oath-u")
     local og = self:GetAttribute("oath-g")
+    local oname = self:GetAttribute("oath-name")
+    -- After an Oath swap in combat, refresh the tank that holds it now.
+    local sw = owner and owner:GetFrameRef("swap")
+    local si = sw and sw:GetAttribute("sw-cur")
+    if si and si ~= 1 and sw:GetAttribute("sw-u" .. si) then
+        ou, og, oname = sw:GetAttribute("sw-u" .. si), sw:GetAttribute("sw-g" .. si), sw:GetAttribute("sw-name" .. si)
+    end
     if ou and self:GetAttribute("idle-oath") and (not UnitGUID or not og or UnitGUID(ou) == og)
-        and (UnitGUID or not UnitName or UnitName(ou) == self:GetAttribute("oath-name")) then
+        and (UnitGUID or not UnitName or UnitName(ou) == oname) then
         self:SetAttribute("type1", "spell")
         self:SetAttribute("spell1", self:GetAttribute("oath-s"))
         self:SetAttribute("unit1", ou)
@@ -406,6 +414,84 @@ local SNIPPET = [=[
         self:SetAttribute("type1", nil)
     end
 ]=]
+
+-- Oath swap key: each press moves Oath of Light to the next tank (main tank <-> off-tank).
+-- The tanks are frozen before combat; slot 1 is whoever holds your Oath at the pull.
+-- Protected code can't see whether a cast worked, so a press within 1.5 s of the last one
+-- retries the same tank (a press during the global cooldown fails).
+local SWAP_SNIPPET = [=[
+    if down ~= nil and down ~= self:GetAttribute("castdown") then return end
+    local n = self:GetAttribute("sw-n") or 0
+    if n == 0 then self:SetAttribute("type", nil) return end
+    local cur = self:GetAttribute("sw-cur") or 1
+    local now = GetTime and GetTime()
+    local last = self:GetAttribute("sw-t")
+    local i = cur % n + 1
+    if now and last and now - last < 1.5 then i = cur end
+    for _ = 1, n do
+        local u = self:GetAttribute("sw-u" .. i)
+        local g = self:GetAttribute("sw-g" .. i)
+        if u and UnitExists(u) and (not UnitGUID or not g or UnitGUID(u) == g)
+            and not (UnitIsDead and UnitIsDead(u)) then
+            self:SetAttribute("type", "spell")
+            self:SetAttribute("spell", self:GetAttribute("sw-s"))
+            self:SetAttribute("unit", u)
+            self:SetAttribute("sw-cur", i)
+            if now then self:SetAttribute("sw-t", now) end
+            return
+        end
+        i = i % n + 1
+    end
+    self:SetAttribute("type", nil)
+]=]
+
+local swapPress                -- { name, t }: the tank the last swap press went to
+function ns.ArmOathSwap()
+    local b = ns.swapBtn
+    if not b or InCombatLockdown() then return end
+    local me = ns.Me()
+    local list, seen = {}, {}
+    local function add(name)
+        local unit = name and not seen[name] and ns.UnitForName(name)
+        if unit then seen[name] = true; list[#list + 1] = { name = name, unit = unit } end
+    end
+    if ns.oathCap[me] then
+        add(ns.oath[me])
+        for _, t in ipairs(ns.FindTanks()) do add(t) end
+    end
+    for i, t in ipairs(list) do
+        b:SetAttribute("sw-u" .. i, t.unit)
+        b:SetAttribute("sw-g" .. i, ns.SafeUnit(UnitGUID, t.unit, nil))
+        b:SetAttribute("sw-name" .. i, t.name)
+    end
+    b:SetAttribute("sw-n", #list)
+    b:SetAttribute("sw-cur", 1)
+    b:SetAttribute("sw-t", nil)
+    b:SetAttribute("sw-s", ns.OATH.name)
+    local castDown = true
+    pcall(function() if GetCVarBool then castDown = GetCVarBool("ActionButtonUseKeyDown") end end)
+    b:SetAttribute("castdown", castDown and true or false)
+end
+
+local function BuildOathSwap(header)
+    local b = CreateFrame("Button", "PallyPulseOathSwap", UIParent, "SecureActionButtonTemplate")
+    b:SetSize(1, 1)
+    local down = true
+    pcall(function() if GetCVarBool then down = GetCVarBool("ActionButtonUseKeyDown") end end)
+    if b.RegisterForClicks then b:RegisterForClicks(down and "AnyDown" or "AnyUp") end
+    ns.swapBtn = b
+    if header then
+        SecureHandlerWrapScript(b, "OnClick", header, SWAP_SNIPPET)
+        if header.SetFrameRef then header:SetFrameRef("swap", b) end
+    end
+    -- After the snippet ran: remember which tank this press went to, for the cast event.
+    b:SetScript("PostClick", function(self)
+        local cur = self:GetAttribute("sw-cur")
+        local name = cur and self:GetAttribute("sw-name" .. cur)
+        if name and self:GetAttribute("type") then swapPress = { name = name, t = GetTime() } end
+    end)
+    ns.ArmOathSwap()
+end
 
 function ns.WireSmart(btn)
     ns.smartBtn = btn
@@ -439,6 +525,7 @@ function ns.WireSmart(btn)
         header = CreateFrame("Frame", "PallyPulseSecureHeader", UIParent, "SecureHandlerBaseTemplate")
         SecureHandlerWrapScript(btn, "OnClick", header, SNIPPET)
     end)
+    pcall(BuildOathSwap, ok and header or nil)
     ns.combatQueueAvailable = ok
     -- Probe available identity functions for the combat preview.
     if ok and header then
@@ -618,7 +705,15 @@ watcher:SetScript("OnEvent", function(_, event, unit, a2, a3, a4)
         -- Readable recipient: only one Oath can be ours, so it moves there. Hidden name (combat):
         -- credit your assigned target, as 1.4.7 did. The assignment itself never changes here;
         -- Shift-click and the mouseover key pick a new target on purpose.
-        local target = recipient and recipient.name or (not sent and ns.oath[ns.Me()]) or nil
+        local me = ns.Me()
+        local swapped = swapPress and GetTime() - swapPress.t < 2 and swapPress.name
+        swapPress = nil
+        local target = recipient and recipient.name or swapped or (not sent and ns.oath[me]) or nil
+        -- A swap press is a deliberate move: the assignment follows it, in combat too.
+        if swapped and target == swapped and ns.oath[me] ~= target then
+            if ns.db.oathAutoPick == ns.oath[me] then ns.db.oathAutoPick = target end
+            ns.SetOath(me, target, true)
+        end
         if target then
             if recipient then
                 for k in pairs(ns.auraMemory) do
@@ -645,6 +740,7 @@ end)
 BINDING_HEADER_PALLYPULSE = "PallyPulse"
 _G["BINDING_NAME_CLICK PallyPulseSmartButton:LeftButton"] = "Smart Buff"
 _G["BINDING_NAME_CLICK PallyPulseOathTarget:LeftButton"] = "Oath of Light (Mouseover)"
+_G["BINDING_NAME_CLICK PallyPulseOathSwap:LeftButton"] = "Oath of Light (Swap Tank)"
 BINDING_NAME_PALLYPULSE_TOGGLE = "Toggle Window"
 function PallyPulse_ToggleWindow() if ns.ToggleWindow then ns.ToggleWindow() end end
 

@@ -1398,6 +1398,8 @@ core:SetScript("OnEvent", function(_, event, ...)
             end
         end
         ns.db = PallyPulseDB
+        -- 1.5: Focus becomes everyone's bar once. Switching back afterwards sticks.
+        if not ns.db.focusDefault then ns.db.focusDefault = true; ns.db.barMode = "focus" end
         -- bar layout: "compact" (Vertical) | "horizontal"
         -- two layouts now: Vertical ("compact") and Horizontal; old Row/Wrap/Column map onto them
         local lay = ns.db.barLayout

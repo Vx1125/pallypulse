@@ -1350,9 +1350,8 @@ function ns.RefreshBar()
                 elseif cnext.combatRebless then detail = "Re-bless target"
                 else detail = "Pre-pull queue  •  " .. cleft .. " left" end
             elseif cnext == "oath" then
-                local frozen = s:GetAttribute("oath-name")
-                title = "Oath  •  " .. ns.FirstName(frozen or "?")
-                detail = frozen == ns.oath[me] and oleft and ("Estimated  " .. W.FormatTime(oleft)) or "Expired"
+                title = "Oath  •  " .. ns.FirstName(ns.oath[me] or "?")
+                detail = oleft and ("~" .. W.FormatTime(oleft)) or "Expired"
             else
                 title = cnext == "blocked" and "No assignment" or "In combat"
                 color = S.dim

@@ -6,7 +6,7 @@ Reviewed: ChatGPT's commits `ed62bdf`..`f1faf85` (5 commits, about +1,750 / −4
 Fixes: commit `725b528`, plus this file
 Status: not merged and not released. Run the in-game checks in TESTING.md before merging to `main`.
 
-Offline checks: `lua5.1 tests/regression.lua` passes 62 checks (56 original, 6 new). These are mocked and cannot show how Blizzard's secure code behaves.
+Offline checks: `lua5.1 tests/regression.lua` passes 69 checks (56 original, 13 new). These are mocked and cannot show how Blizzard's secure code behaves.
 
 ---
 
@@ -104,11 +104,17 @@ These rules live in Austin's project notes. Several of the problems below came f
 
 ---
 
-## 4. Open decisions (left for Austin)
+## 4. Decisions (Austin, 2026-12-16)
 
-- **Skin for existing users.** `DEFAULTS.skin = "Blizzard"` and the brighter `STYLE` colors apply to everyone who updates, not just new installs.
-- **Focus as the default bar** for new profiles. Existing users keep their saved `barMode`.
-- **Hidden-name Oath credit.** If you Oath someone else in combat while their name is hidden, the assigned target's timer is credited until combat ends. This is the 1.4.7 trade-off.
+- **Blizzard style is the default for everyone.** `DEFAULTS.skin = "Blizzard"` applies to existing users too.
+- **Focus is the default bar for everyone.** A one-time switch on load (`db.focusDefault`) sets `barMode = "focus"`. If a player switches back afterwards, their choice sticks.
+- **Oath moves between tanks in combat.** Austin swaps his Oath between the main tank and the off-tank many times per fight, so "credit the assigned target" was wrong for him. Added an **Oath swap key** (`PallyPulseOathSwap`, binding "Oath of Light (Swap Tank)", also in Options → Key Bindings):
+  - Before combat it stores the tanks: whoever holds your Oath in slot 1, then the other tanks.
+  - Each press casts Oath on the next tank.
+  - A press within 1.5 s retries the same tank, because a press during the global cooldown fails.
+  - The PostClick records which tank the press went to. On cast success, the timer and **the assignment** follow that tank, even when names are hidden in combat. The change is sent to the group.
+  - Smart Buff's idle Oath (snippet step 3) reads the swap button through `owner:GetFrameRef("swap")`, so it refreshes the tank that holds Oath now, not the one from the pull.
+  - Limitation: if a swap press fails for another reason (out of range, line of sight), the key still counts it as moved. The next press goes back the other way.
 
 ## 5. Still unverified (needs Forever)
 
@@ -116,6 +122,7 @@ These rules live in Austin's project notes. Several of the problems below came f
 - Which result codes `SendAddonMessage` returns when throttled on this client.
 - The spellbook button position, the portrait shell (`PortraitFrameTemplate`) on Forever's client, and the EllesmereUI frame names.
 - Everything in the TESTING.md table.
+- That `owner:GetFrameRef` works inside the wrapped OnClick on Forever. If it doesn't, Smart Buff's idle Oath falls back to the Oath holder from the pull.
 
 ## 6. Guidance for further changes
 

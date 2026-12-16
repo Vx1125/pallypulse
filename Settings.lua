@@ -180,6 +180,8 @@ function ns.BuildOptions(P, top)
         "Press it again and again: each press casts the next blessing you owe. Alt: on yourself."))
     Add(W.KeyBind(current, "Oath of Light", "CLICK PallyPulseOathTarget:LeftButton",
         "Casts Oath of Light on your mouseover, then target, then yourself."))
+    Add(W.KeyBind(current, "Oath swap", "CLICK PallyPulseOathSwap:LeftButton",
+        "Moves your Oath to the other tank. Works in combat."))
     Add(W.KeyBind(current, "Toggle window", "PALLYPULSE_TOGGLE", "Opens and closes this window."))
 
     Section("Smart Buff")

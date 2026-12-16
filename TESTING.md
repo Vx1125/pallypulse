@@ -72,3 +72,7 @@ Check combat entry and exit for blocked actions or unexpected frame changes.
 ## Sync queue
 
 Addon messages now leave through a rate-limited queue (Core.lua `Send`). Test a 20+ player raid: Auto-assign, then check the other client shows no "Sync incomplete" and matches within about 30 seconds. A single exception click sends one message.
+
+## Oath swap
+
+Bind Options → Key Bindings → Oath swap (new binding: restart the game, not /reload). With two marked tanks and Oath on the main tank, pull and press the key: Oath goes to the off-tank, and the bar and window show the off-tank with ~60m. Press again after the GCD: it goes back. Press twice quickly: the second press retries the same tank. Let the Smart Buff queue run out: its idle Oath refreshes whichever tank holds it now.
