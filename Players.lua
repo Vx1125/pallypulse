@@ -49,6 +49,11 @@ function ns.Readiness(e)
     local mk = ns.KeyFor(me, e)
     r.myKey = (mk and ns.BY_KEY[mk]) and mk or nil
     if not r.here then r.state = "off" return r end
+    if InCombatLockdown() then
+        r.state = "unknown"
+        if r.myKey then r.mine = r.left[r.myKey] and "estimated" or "unknown" end
+        return r
+    end
     if r.myKey then
         local left = r.left[r.myKey]
         r.mine = (not left and "missing") or (left < (ns.db.refresh or 0) and "expiring") or "ok"
@@ -67,7 +72,7 @@ end
 -- buffed + missing = eligible; eligible + unavailable = total. players[e] = that player's readiness.
 function ns.ReadinessSummary()
     local t = { total = 0, eligible = 0, buffed = 0, missing = 0, unavailable = 0,
-                mineMissing = 0, othersMissing = 0, players = {} }
+                unknown = 0, mineMissing = 0, othersMissing = 0, players = {} }
     for _, e in ipairs(ns.roster or {}) do
         local rd = ns.Readiness(e)
         t.players[e] = rd
@@ -76,7 +81,8 @@ function ns.ReadinessSummary()
             t.unavailable = t.unavailable + 1
         else
             t.eligible = t.eligible + 1
-            if rd.state == "need" then t.missing = t.missing + 1 else t.buffed = t.buffed + 1 end
+            if rd.state == "unknown" then t.unknown = t.unknown + 1
+            elseif rd.state == "need" then t.missing = t.missing + 1 else t.buffed = t.buffed + 1 end
             if rd.mine == "missing" then t.mineMissing = t.mineMissing + 1 end
             if rd.others then t.othersMissing = t.othersMissing + 1 end
         end
@@ -98,10 +104,7 @@ function ns.SetOverride(pal, player, key, broadcast)
     ns.db.override[pal][player] = key
     ns.dirty = true
     if ns.OnAssignmentsChanged then ns.OnAssignmentsChanged() end
-    if broadcast then
-        ns.Send(("P|%s|%s|%s"):format(pal, player, key or "DEFAULT"))
-        if ns.CompatSendOverride then ns.CompatSendOverride(pal, player, key) end
-    end
+    if broadcast then ns.BroadcastOverrides(pal) end
 end
 
 -- ---------------------------------------------------------------------------
@@ -594,41 +597,98 @@ function ns.AutoOverrides()
     end
 end
 
+-- Bracket ordinary P messages so older clients can still read them. New clients
+-- replace an entire row only after the declared number of distinct entries arrives.
+local pendingRows, published, revision = {}, {}, 0
+local function Allowed(sender, pal)
+    return pal and ns.UnitForName(pal) and (sender == pal or ns.HasAuthority(ns.UnitForName(sender)))
+end
+
+function ns.PruneGroup()
+    if ns.preview or not ns.db then return end
+    local active = {}
+    for _, e in ipairs(ns.roster) do active[e.name] = true end
+    for name in pairs(ns.db.requests) do
+        if not active[name] then ns.db.requests[name] = nil end
+    end
+    for pal, row in pairs(ns.db.autoOverride) do
+        if not active[pal] then ns.db.autoOverride[pal] = nil
+        else
+            for name in pairs(row) do if not active[name] then row[name] = nil end end
+        end
+    end
+    for pal in pairs(published) do if not active[pal] then published[pal] = nil end end
+    for name in pairs(ns.nativePeers) do if not active[name] then ns.nativePeers[name] = nil end end
+end
+
 function ns.BroadcastOverrides(pal)
     pal = pal or Me()
-    local db = ns.db
-    local seen = {}
-    for player, key in pairs(db.override[pal] or {}) do
-        seen[player] = true
-        ns.Send(("P|%s|%s|%s"):format(pal, player, key))
-        if ns.CompatSendOverride then ns.CompatSendOverride(pal, player, key) end
-    end
-    for player, key in pairs(db.autoOverride[pal] or {}) do
-        if not seen[player] then
-            ns.Send(("P|%s|%s|%s|auto"):format(pal, player, key))
+    if ns.preview or not ns.CanEditRow(pal) or not ns.UnitForName(pal) then return end
+    local db, now, messages = ns.db, {}, {}
+    for _, e in ipairs(ns.roster) do
+        local player = e.name
+        local hand = db.override[pal] and db.override[pal][player]
+        local key = hand or (db.autoOverride[pal] and db.autoOverride[pal][player])
+        if key then now[player] = key end
+        if key or (published[pal] and published[pal][player]) then
+            messages[#messages + 1] = ("P|%s|%s|%s%s"):format(pal, player, key or "DEFAULT",
+                (key and not hand) and "|auto" or "")
             if ns.CompatSendOverride then ns.CompatSendOverride(pal, player, key) end
         end
     end
+    published[pal] = now
+    revision = revision + 1
+    ns.Send(("XB|%s|%d|%d"):format(pal, revision, #messages))
+    for _, msg in ipairs(messages) do ns.Send(msg) end
+    ns.Send(("XE|%s|%d"):format(pal, revision))
 end
 
-ns.comm["P"] = function(sender, pal, player, key, kind)
-    if not (pal and player and key) then return end
-    if sender ~= pal and not ns.HasAuthority(ns.UnitForName(sender)) then return end
+ns.comm.XB = function(sender, pal, id, count)
+    local n = tonumber(count)
+    if not Allowed(sender, pal) or not id or not n or n < 0 or n > 40 then return end
+    local k = sender .. "|" .. pal
+    local row = { id = id, left = n, seen = {}, hand = {}, auto = {} }
+    pendingRows[k] = row
+    C_Timer.After(10, function()
+        if pendingRows[k] == row then pendingRows[k] = nil; ns.syncIncomplete = true; ns.OnAssignmentsChanged() end
+    end)
+end
+
+ns.comm.P = function(sender, pal, player, key, kind)
+    if not Allowed(sender, pal) or not player or not ns.UnitForName(player) or not key then return end
     if key ~= "DEFAULT" and key ~= "NONE" and not ns.BY_KEY[key] then return end
-    if kind == "auto" then
-        ns.db.autoOverride[pal] = ns.db.autoOverride[pal] or {}
-        ns.db.autoOverride[pal][player] = (key ~= "DEFAULT") and key or nil
-    else
-        ns.db.override[pal] = ns.db.override[pal] or {}
-        ns.db.override[pal][player] = (key ~= "DEFAULT") and key or nil
+    local row = pendingRows[sender .. "|" .. pal]
+    local value = key ~= "DEFAULT" and key or nil
+    if row then
+        if not row.seen[player] then row.left = row.left - 1 end
+        row.seen[player] = true
+        local dest = kind == "auto" and row.auto or row.hand
+        dest[player] = value
+        return
     end
-    ns.dirty = true
-    if ns.OnAssignmentsChanged then ns.OnAssignmentsChanged() end
+    local dest = kind == "auto" and ns.db.autoOverride or ns.db.override
+    dest[pal] = dest[pal] or {}
+    dest[pal][player] = value
+    ns.OnAssignmentsChanged()
+end
+
+ns.comm.XE = function(sender, pal, id)
+    if not Allowed(sender, pal) then return end
+    local k = sender .. "|" .. pal
+    local row = pendingRows[k]
+    if not row or row.id ~= id then ns.syncIncomplete = true; ns.OnAssignmentsChanged() return end
+    pendingRows[k] = nil
+    if row.left ~= 0 then ns.syncIncomplete = true; ns.OnAssignmentsChanged() return end
+    -- Only the current group belongs to this snapshot.
+    local hand = ns.db.override[pal] or {}
+    for _, e in ipairs(ns.roster) do hand[e.name] = row.hand[e.name] end
+    ns.db.override[pal], ns.db.autoOverride[pal] = hand, row.auto
+    ns.OnAssignmentsChanged()
 end
 
 -- requests sync between PallyPulse copies, so everyone plans with the same wishes
 ns.comm["R"] = function(sender, player, list)
-    if not player then return end
+    if not player or not ns.UnitForName(player) then return end
     if sender ~= player and not ns.HasAuthority(ns.UnitForName(sender)) and not ns.paladinsSet()[sender] then return end
     local t = {}
     for k in (list or ""):gmatch("[^,]+") do if ns.BY_KEY[k] then t[#t + 1] = k end end
@@ -837,6 +897,7 @@ local function OnChat(event, msg, author)
         ns.SetRequest(who.name, nil, false)
         if IAnswer() then Whisper(author, (who ~= e and (ns.FirstName(who.name) .. ": ") or "") .. "Cleared") end
     elseif sub == "missing" then
+        if InCombatLockdown() then Whisper(author, "Coverage is unknown during combat.") return end
         if not IAnswer() then return end
         if args == "all" or args == "raid" or args == "group" then
             local out, extra, len = {}, 0, 0
@@ -886,6 +947,7 @@ for _, ev in ipairs({ "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID"
     pcall(chat.RegisterEvent, chat, ev)
 end
 chat:SetScript("OnEvent", function(_, event, msg, author)
-    if not ns.Readable(msg) or not ns.Readable(author) then return end
+    if ns.preview or not ns.Readable(msg) or not ns.Readable(author) then return end
     pcall(OnChat, event, msg, author)
 end)
+

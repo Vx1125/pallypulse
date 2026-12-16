@@ -62,23 +62,6 @@ local function OathMacro()
     return "/cast [@mouseover,help,nodead][@target,help,nodead][@player] " .. n
 end
 
-function ns.PickOathFromCast()
-    local me = ns.Me()
-    local function ok(u)
-        local r = false
-        pcall(function()
-            r = UnitExists(u) and UnitCanAssist("player", u) and not UnitIsDeadOrGhost(u)
-                and (UnitIsUnit(u, "player") or UnitInParty(u) or UnitInRaid(u)) and true or false
-        end)
-        return r
-    end
-    local unit = (ok("mouseover") and "mouseover") or (ok("target") and "target") or "player"
-    local name = ns.FullName(unit)
-    if not name or not ns.Readable(name) then return end
-    ns.db.oathAutoPick = nil          -- hand-picked: automatic Oath leaves it alone
-    if name ~= ns.oath[me] then ns.SetOath(me, name, true) end
-end
-
 -- Alert sounds to pick from in Options: six game sounds, plus any sounds other installed
 -- addons share through LibSharedMedia (Details, WeakAuras, DBM, BigWigs...). PallyPulse
 -- doesn't ship the library; it only uses it when another addon has loaded it.
@@ -233,6 +216,7 @@ local function BuildSmart()
         GameTooltip:AddDoubleLine("Next Blessing", key or "", S.gold[1], S.gold[2], S.gold[3], 0.6, 0.6, 0.6)
         local job, me = self.job, ns.Me()
         if InCombatLockdown() then
+            GameTooltip:AddLine("Pre-pull queue • Buffs unreadable in combat", unpack(S.warn))
             local cn = self.cnext
             if type(cn) == "table" then
                 local r, g, b = 1, 1, 1
@@ -241,6 +225,8 @@ local function BuildSmart()
                 if not cn.combatRebless then
                     GameTooltip:AddDoubleLine("Queue", self.cleft or 0, 0.8, 0.8, 0.8, 1, 1, 1)
                 end
+            elseif cn == "blocked" then
+                GameTooltip:AddLine("No matching assignment", unpack(S.warn))
             elseif cn == "oath" then
                 GameTooltip:AddDoubleLine("Oath of Light", tostring(ns.oath[me]), 1, 1, 1, 1, 1, 1)
             else
@@ -252,7 +238,9 @@ local function BuildSmart()
             GameTooltip:AddDoubleLine(job.spell, job.greater and (LOCALIZED_CLASS_NAMES_MALE[job.class] or job.class) or job.name, 1, 1, 1, r, g, b)
             if job.rebless then GameTooltip:AddLine("Re-bless", unpack(S.good)) end
         else
-            GameTooltip:AddLine("All buffed", unpack(S.good))
+            if self.stats and self.stats.far > 0 then GameTooltip:AddLine("Out of range", unpack(S.warn))
+            elseif ns.preview then GameTooltip:AddLine("Test mode", unpack(S.warn))
+            else GameTooltip:AddLine("All buffed", unpack(S.good)) end
         end
         local st = self.stats
         if st and not InCombatLockdown() then
@@ -317,7 +305,9 @@ local function BuildMinis()
                 local bl = ns.BY_KEY[self.key].single
                 local cname = LOCALIZED_CLASS_NAMES_MALE[self.class] or self.class
                 GameTooltip:AddDoubleLine(bl, cname, 1, 1, 1, W.ClassColor(self.class))
-                if (self.need or 0) == 0 then
+                if InCombatLockdown() then
+                    GameTooltip:AddLine("Coverage unknown until combat ends", unpack(S.warn))
+                elseif (self.need or 0) == 0 then
                     GameTooltip:AddLine("All buffed", unpack(S.good))
                 else
                     -- the count on the row: players without it, or under the Expiring time
@@ -348,17 +338,14 @@ local function BuildMinis()
     local o = CreateFrame("Button", "PallyPulseOathBtn", bar, SECURE)
     W.IconSlot(o, MINI)
     o:RegisterForClicks("AnyDown", "AnyUp")
-    o:HookScript("PostClick", function(_, button, down)
-        if IsShiftKeyDown() and (down == nil or down == (GetCVarBool and GetCVarBool("ActionButtonUseKeyDown"))) then
-            ns.PickOathFromCast()
-        end
-    end)
     o.strip:SetColorTexture(S.paladin[1], S.paladin[2], S.paladin[3], 1)
     AddStat(o)
     o:SetScript("OnEnter", function(self)
         PlaceTip(self)
         GameTooltip:AddDoubleLine("Oath of Light", tostring(ns.oath[ns.Me()]), S.paladin[1], S.paladin[2], S.paladin[3], 1, 1, 1)
-        if self.left then
+        if InCombatLockdown() then
+            GameTooltip:AddLine(self.left and ("Estimated " .. W.FormatTime(self.left)) or "Unknown", unpack(S.warn))
+        elseif self.left then
             GameTooltip:AddLine(W.FormatTime(self.left), unpack(self.left < ns.OATH.warn and S.warn or S.good))
         else
             GameTooltip:AddLine("Expired", unpack(S.bad))
@@ -741,7 +728,7 @@ function ns.BuildBar()
     ot:RegisterForClicks(down and "AnyDown" or "AnyUp")
     ot:SetAttribute("type", "macro")
     ot:SetAttribute("macrotext", OathMacro())
-    ot:SetScript("PostClick", function() ns.PickOathFromCast() end)
+    -- The successful cast event records the recipient, never a click attempt.
 
     bar.menuBtn = SmallIconButton(bar, "menu")
     bar.menuBtn:SetPoint("TOPRIGHT", -5, -5)
@@ -782,6 +769,20 @@ function ns.BuildBar()
     hd:Show()
 
     local elapsed = 0
+    -- Hidden frames do not receive OnUpdate. Keep the bound key prepared when
+    -- players hide the visual bar, without laying out invisible controls.
+    local hidden = CreateFrame("Frame")
+    local last = 0
+    hidden:SetScript("OnUpdate", function(_, dt)
+        if bar:IsShown() or InCombatLockdown() or ns.preview then return end
+        last = last + dt
+        if last < 0.5 or (not ns.dirty and last < 5) then return end
+        last = 0
+        ns.BeginScan()
+        ns.QueueSmart()
+        ns.dirty = false
+    end)
+    bar:HookScript("OnShow", function() ns.dirty = true end)
     bar:SetScript("OnUpdate", function(_, dt)
         elapsed = elapsed + dt
         if elapsed < 0.4 then return end
@@ -1009,9 +1010,14 @@ function ns.RefreshBar()
             if lowest and (not soonest or lowest < soonest) then soonest = lowest end
             if not combat then
                 local greater, single = ns.CastNames(key, b.class)
-                local unit = target or (list[1] and list[1].unit)
-                b:SetAttribute("type1", "spell"); b:SetAttribute("spell1", greater)
-                b:SetAttribute("type2", "spell"); b:SetAttribute("spell2", single)
+                local unit = target
+                if not unit then
+                    for _, e in ipairs(list) do
+                        if ns.KeyFor(me, e) == key and ns.Eligible(e) then unit = e.unit break end
+                    end
+                end
+                b:SetAttribute("type1", unit and greater and "spell" or nil); b:SetAttribute("spell1", greater)
+                b:SetAttribute("type2", unit and single and "spell" or nil); b:SetAttribute("spell2", single)
                 b:SetAttribute("unit1", unit);    b:SetAttribute("unit2", unit)
                 -- Shift-click: this class's normal blessing on your current target. Works in
                 -- combat, e.g. to re-bless someone after your Blessing of Freedom ends.
@@ -1080,7 +1086,7 @@ function ns.RefreshBar()
         bar.line1:SetTextColor(unpack(S.gold))
         local otxt = ""
         if ounit and ns.oathCap[me] then
-            otxt = "   " .. W.Hex(unpack(S.paladin)) .. "Oath " .. (oleft and W.FormatTime(oleft) or "Expired") .. "|r"
+            otxt = "   " .. W.Hex(unpack(S.paladin)) .. "Oath " .. (oleft and W.FormatTime(oleft) or "?") .. "|r"
         end
         local far = ns.InRange(cnext.spell, cnext.unit) == false
         if far then
@@ -1097,11 +1103,11 @@ function ns.RefreshBar()
         end
     elseif combat and cnext == "oath" then
         -- Queue used up: the button casts Oath of Light on your Oath target.
-        local urgent = (not oleft) or oleft < ns.OATH.warn
+        local urgent = oleft and oleft < ns.OATH.warn or false
         s.icon:SetTexture(ns.OathIcon())
         s.icon:SetDesaturated(not urgent); s.icon:SetVertexColor(1, 1, 1)
         s.check:Hide(); s.count:Hide()
-        s.timer:SetText(W.FormatTime(oleft))
+        s.timer:SetText(oleft and ("~" .. W.FormatTime(oleft)) or "?")
         s:SetBackdropBorderColor(unpack(urgent and S.gold or S.border))
         if urgent then s.glow:Show(); if not s.pulse:IsPlaying() then s.pulse:Play() end
         else s.glow:Hide(); s.pulse:Stop() end
@@ -1110,11 +1116,11 @@ function ns.RefreshBar()
         bar.line1:SetText(("Oath  %s%s|r"):format(W.Hex(r, g, b), ns.FirstName(ns.oath[me] or "?")))
         bar.line1:SetTextColor(unpack(S.paladin))
         if not oleft then
-            bar.line2:SetText("Expired"); bar.line2:SetTextColor(unpack(S.bad))
+            bar.line2:SetText("Unverified"); bar.line2:SetTextColor(unpack(S.bad))
         elseif oleft < ns.OATH.warn then
-            bar.line2:SetText(W.FormatTime(oleft)); bar.line2:SetTextColor(unpack(S.warn))
+            bar.line2:SetText("~" .. W.FormatTime(oleft)); bar.line2:SetTextColor(unpack(S.warn))
         else
-            bar.line2:SetText(W.FormatTime(oleft)); bar.line2:SetTextColor(unpack(S.dim))
+            bar.line2:SetText("~" .. W.FormatTime(oleft)); bar.line2:SetTextColor(unpack(S.dim))
         end
     elseif combat then
         s.icon:SetDesaturated(true)
@@ -1122,7 +1128,7 @@ function ns.RefreshBar()
         s:SetBackdropBorderColor(unpack(S.border))
         s.glow:Hide(); s.pulse:Stop()
         bar.line1:SetText("In combat"); bar.line1:SetTextColor(unpack(S.dim))
-        bar.line2:SetText("Queue empty")
+        bar.line2:SetText(cnext == "blocked" and "No target match" or (ns.combatQueueAvailable and "Queue empty" or "Queue unavailable"))
     elseif job then
         s.timer:SetText("")
         s.icon:SetTexture(job.icon or W.QUESTION)
@@ -1153,7 +1159,9 @@ function ns.RefreshBar()
         s.check:Show(); s.count:Hide()
         s:SetBackdropBorderColor(unpack(S.border))
         s.glow:Hide(); s.pulse:Stop()
-        if #minis == 0 then
+        if ns.preview then
+            bar.line1:SetText("Test mode"); bar.line2:SetText("Smart Buff paused")
+        elseif #minis == 0 then
             bar.line1:SetText("No assignments"); bar.line1:SetTextColor(unpack(S.dim))
             bar.line2:SetText("")
         elseif stats and stats.far > 0 then
@@ -1193,7 +1201,17 @@ function ns.RefreshBar()
         s.glow:Hide(); s.pulse:Stop()
         Paint(s, st)
         -- done: a small tick on the Smart row, nothing louder
-        if st == "ok" and #minis > 0 then s.check:Show() end
+        if combat then
+            s.check:Hide()
+            if not what then s.what:SetText(cnext == "blocked" and "Skip" or "?"); s.what:Show() end
+            for _, slot in ipairs(minis) do
+                slot.check:Hide()
+                slot.count:SetText("~")
+                slot.count:Show()
+                slot.count:SetTextColor(unpack(S.warn))
+            end
+        elseif stats and stats.far > 0 then s.check:Hide()
+        elseif st == "ok" and #minis > 0 then s.check:Show() end
         for _, b in ipairs(minis) do Paint(b, RowState(b)) end
     end
 
@@ -1265,3 +1283,4 @@ function ns.ToggleBar()
     if ns.barOff then ns.Print("Bar hidden (/pulse bar)")
     elseif not bar:IsShown() then ns.Print("Bar hidden here: Options > Appearance > Show") end
 end
+

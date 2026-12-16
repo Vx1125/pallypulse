@@ -1,0 +1,207 @@
+-- Run from the repository root with lua5.1 tests/regression.lua.
+-- Does not emulate lockdown enforcement or draw frames.
+unpack = unpack or table.unpack
+local compile = loadstring or load
+local time, combat, reads, count = 100, false, 0, 0
+local function check(v, name)
+    assert(v, name)
+    count = count + 1
+    print("ok", name)
+end
+local watchers, timers = {}, {}
+function CreateFrame()
+    local f = {attr={}}
+    function f:RegisterEvent(ev) watchers[ev]=self end
+    function f:SetScript(k,fn) self[k]=fn end
+    function f:SetAttribute(k,v) self.attr[k]=v end
+    function f:GetAttribute(k) return self.attr[k] end
+    function f:Execute() end
+    return f
+end
+function GetTime() return time end
+function debugprofilestop() return 0 end
+function InCombatLockdown() return combat end
+function CopyTable(t)
+    local out={}
+    for k,v in pairs(t) do out[k]=type(v)=="table" and CopyTable(v) or v end
+    return out
+end
+function wipe(t) for k in pairs(t) do t[k]=nil end return t end
+function strtrim(s) return s end
+function UnitBuff() reads=reads+1 end
+function IsInGroup() return true end
+function IsInRaid() return false end
+function GetNumSubgroupMembers() return 3 end
+local units={player="Alice",party1="Bob",party2="Cara",party3="Dan"}
+function UnitName(u) return units[u] end
+function UnitGUID(u) return units[u] end
+function UnitIsUnit(a,b) return units[a]==units[b] end
+function UnitClass(u)
+    if u=="player" or u=="party3" then return "Paladin","PALADIN" end
+    return "Druid","DRUID"
+end
+function UnitExists(u) return units[u]~=nil end
+function UnitIsGroupLeader(u) return u=="player" end
+function UnitIsGroupAssistant() return false end
+function UnitIsDeadOrGhost() return false end
+function UnitIsConnected() return true end
+function UnitIsVisible() return true end
+function UnitCanAssist() return true end
+function IsSpellKnown() return true end
+function GetSpellInfo(id) return ({[1]="Oath of Light",[2]="Greater Blessing of Kings"})[id] or id end
+function SecureCmdOptionParse(cond)
+    if cond=="[combat] 1" then return combat and "1" end
+    return units.target and "1"
+end
+local click
+function SecureHandlerWrapScript(_,_,_,code) click=assert(compile(code)) end
+C_Timer={After=function(_,fn) timers[#timers+1]=fn end}
+StaticPopupDialogs,SlashCmdList,UISpecialFrames={},{},{}
+local ns={}
+for f in io.lines("PallyPulse.toc") do
+    if f:match("%.lua$") then assert(loadfile(f))("PallyPulse",ns) end
+end
+ns.core:OnEvent("ADDON_LOADED","PallyPulse")
+ns.ScanRoster()
+ns.caps.Alice={KINGS=true,WISDOM=true}
+ns.assign.Alice={DRUID="KINGS"}
+ns.oathCap.Alice=true
+ns.oath.Alice="Bob"
+local function member(i) return ns.roster[i] end
+local events=watchers.UNIT_SPELLCAST_SENT
+function ns.BroadcastCaps() end
+local sent={}
+ns.Send=function(m) sent[#sent+1]=m end
+ns.db.compat=false
+ns.SavePreset("Layout")
+local name,same=ns.ActivePreset()
+check(name=="Layout" and same,"saved layout matches")
+ns.db.autoOverride.Alice={Cara="WISDOM"}
+ns.LoadPreset("Layout")
+check(ns.KeyFor("Alice",member(3))=="KINGS","layout removes stale auto overrides")
+ns.db.override.Alice={Cara="NONE"}
+ns.SavePreset("Friday",true)
+ns.db.override.Alice={}
+ns.oath.Alice="Cara"
+ns.LoadPreset("Friday")
+check(ns.KeyFor("Alice",member(3))==nil and ns.oath.Alice=="Bob","raid profile restores exclusions and Oath")
+check(ns.CastNames("KINGS","DRUID")=="Blessing of Kings","no greater with excluded member")
+ns.FindTanks=function() return {"Bob","Cara"} end
+ns.oathCap.Dan=true
+ns.AutoOath()
+check(ns.oath.Dan=="Cara","existing tank coverage respected")
+local function dispatch(m)
+    local fields={}
+    for v in m:gmatch("[^|]+") do fields[#fields+1]=v end
+    local cmd=table.remove(fields,1)
+    ns.comm[cmd]("Alice",unpack(fields))
+end
+sent={}
+ns.db.override.Alice={}
+ns.db.autoOverride.Alice={Bob="WISDOM"}
+ns.BroadcastOverrides("Alice")
+local remote={override={},autoOverride={}}
+local db=ns.db
+ns.db=remote
+for _,msg in ipairs(sent) do dispatch(msg) end
+check(remote.autoOverride.Alice.Bob=="WISDOM","receiver applies complete snapshot")
+dispatch("XB|Alice|23|1")
+dispatch("XE|Alice|23")
+check(remote.autoOverride.Alice.Bob=="WISDOM" and ns.syncIncomplete,"discard incomplete snapshot")
+ns.db=db
+sent={}
+ns.db.autoOverride.Alice={}
+ns.BroadcastOverrides("Alice")
+ns.db=remote
+for _,msg in ipairs(sent) do dispatch(msg) end
+check(remote.autoOverride.Alice.Bob==nil,"receiver clears removed overrides")
+ns.db=db
+ns.db.override.Alice={Cara="NONE"}
+self=CreateFrame()
+button="LeftButton"
+ns.WireSmart(self)
+ns.QueueSmart()
+check(self.attr["cq-on"] and self.attr["cq-n"]==1,"queue armed before combat")
+combat=true
+units.target="Cara"
+click()
+check(self.attr.type1==nil,"excluded friendly cannot receive fallback")
+units.target="Other"
+click()
+check(self.attr.type1==nil,"unassigned stranger blocked")
+units.target="Bob"
+click()
+check(self.attr.spell1=="Blessing of Kings" and self.attr.unit1=="target","assigned friendly re-blessed")
+units.target=nil
+click()
+check(self.attr.unit1=="party1","queue targets eligible player")
+reads=0
+ns.ScanBlessings("player")
+ns.HandActive("player")
+ns.FindAura("player","test","HELPFUL|PLAYER")
+ns.OathStatus()
+ns.RefreshReadyCheck()
+check(ns.Readiness(member(2)).state=="unknown" and reads==0,"zero combat buff reads, unknown coverage")
+events:OnEvent("UNIT_SPELLCAST_SENT","player","Cara","cast",1)
+check(ns.oath.Alice=="Bob","press alone does not change Oath")
+events:OnEvent("UNIT_SPELLCAST_SUCCEEDED","player","cast",1)
+check(ns.oath.Alice=="Cara" and ns.auraMemory["Cara|OATH"]==3700 and not ns.auraMemory["Bob|OATH"],"actual Oath recipient")
+events:OnEvent("UNIT_SPELLCAST_SENT","player","Bob","failed",1)
+events:OnEvent("UNIT_SPELLCAST_SUCCEEDED","player","different",1)
+check(not ns.auraMemory["Bob|OATH"] and ns.oath.Alice=="Cara","cast GUID mismatch cannot redirect Oath")
+events:OnEvent("UNIT_SPELLCAST_SENT","player","Bob","greater",2)
+events:OnEvent("UNIT_SPELLCAST_SUCCEEDED","player","greater",2)
+check(ns.auraMemory["Bob|KINGS"] and not ns.auraMemory["Cara|KINGS"],"greater does not invent group coverage")
+local left,confidence=ns.MemberRemaining(member(2),"KINGS")
+check(left==3600 and confidence=="estimated","combat timer is estimated")
+time=3800
+check(not ns.MemberRemaining(member(2),"KINGS"),"estimate expires")
+combat=false
+ns.BeginScan()
+ns.MemberRemaining(member(2),"KINGS")
+check(reads>0,"aura reads resume after combat")
+ns.assign.Tomas={DRUID="WISDOM"}
+ns.ShowReadyCheck,ns.RefreshBar,ns.RefreshOptions,ns.ApplyBarVisibility=nil,nil,nil,nil
+ns.AutoOverrides=function() end
+ns.RequestSync=function() end
+ns.SetPreview(true)
+ns.assign.Tomas.DRUID="KINGS"
+ns.SetPreview(false)
+check(ns.db==db and ns.assign.Tomas.DRUID=="WISDOM","preview preserves real player with a demo name")
+ns.Print=function() end
+ns.db.override.Alice={}
+ns.db.classHand={Alice={DRUID=true},Dan={DRUID=true}}
+ns.assign.Dan={DRUID="KINGS"}
+ns.assign.Alice={DRUID="KINGS"}
+ns.caps.Dan={KINGS=true,WISDOM=true}
+ns.RepairConflicts()
+check(ns.assign.Alice.DRUID=="KINGS" and ns.assign.Dan.DRUID=="KINGS","manual locks protected")
+ns.db.classHand.Dan={}
+ns.RepairConflicts()
+check(ns.assign.Dan.DRUID=="WISDOM","unlocked duplicate repaired")
+ns.db.override.Alice={Cara="NONE"}
+ns.db.idleOath=false
+ns.ArmCombatQueue({})
+combat=true
+click()
+check(self.attr.type1==nil,"optional idle Oath disabled")
+combat=false
+ns.ArmCombatQueue({{class="DRUID",near=true,unit="party1",name="Bob",spell="Blessing of Kings"}})
+units.party1="Replacement"
+combat=true
+click()
+check(self.attr.type1==nil,"reused party token skipped")
+combat=false
+units.party1="Bob"
+ns.db.requests.Gone={"KINGS"}
+ns.db.override.Alice.Gone="KINGS"
+ns.PruneGroup()
+check(not ns.db.requests.Gone and ns.db.override.Alice.Gone=="KINGS","temporary requests expire, manual preference retained")
+sent={}
+ns.BroadcastOverrides("Alice")
+check(not table.concat(sent):find("Gone"),"offline exceptions not broadcast")
+ns.db.override.Alice={Bob="WISDOM"}
+ns.db.autoOverride.Alice={Cara="KINGS"}
+ns.ClearAll()
+check(not ns.db.override.Alice and not ns.db.autoOverride.Alice and not ns.oath.Alice,"Clear All removes local overrides and Oath")
+print(count.." checks passed")

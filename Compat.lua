@@ -31,7 +31,7 @@ local BLESS_ID = { WISDOM = 1, MIGHT = 2, KINGS = 3 }      -- Light (5) doesn't 
 local ID_BLESS = {}
 for key, id in pairs(BLESS_ID) do ID_BLESS[id] = key end
 
-local function Enabled() return ns.db and ns.db.compat end
+local function Enabled() return not ns.preview and ns.db and ns.db.compat end
 
 local function Out(msg)
     if not Enabled() then return end
@@ -79,12 +79,13 @@ function ns.CompatSendSelf()
     local sym = ns.ReagentCount and ns.ReagentCount() or 0
     Out("FREEASSIGN NO | SYMCOUNT " .. (tonumber(sym) or 0) .. " | COOLDOWNS:n:n:n:n")
     -- per-player blessings
-    local list = {}
+    local list, seen = {}, {}
     for _, t in ipairs({ ns.db.override[me] or {}, ns.db.autoOverride[me] or {} }) do
         for player, key in pairs(t) do
             local unit = ns.UnitForName(player)
             local class = unit and select(2, UnitClass(unit))
-            if class and CLASS_ID[class] then
+            if class and CLASS_ID[class] and not seen[player] then
+                seen[player] = true
                 list[#list + 1] = ("%s %d %s %d"):format(me:gsub(" ", "_"), CLASS_ID[class], player:gsub(" ", "_"),
                     BLESS_ID[key] or 0)
             end
@@ -148,8 +149,9 @@ end
 function ns.CompatReceive(prefix, text, channel, sender)
     if not Enabled() or prefix ~= PP or not text then return end
     sender = ns.StripRealm(Ambiguate(sender or "", "none"))
-    if not sender or sender == ns.Me() then return end
+    if not sender or sender == ns.Me() or not ns.UnitForName(sender) then return end
 
+    if ns.nativePeers[sender] then return end
     local cmd = text:match("^(%S+)")
     local changed = false
     if ns.NoteAddon then ns.NoteAddon(sender, "PallyPower") end
@@ -261,3 +263,4 @@ function ns.CompatReceive(prefix, text, channel, sender)
         if ns.OnAssignmentsChanged then ns.OnAssignmentsChanged() end
     end
 end
+

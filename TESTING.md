@@ -1,0 +1,34 @@
+# PallyPulse Forever test branch
+
+This is an unreleased build based on 1.4.7. Keep VERSION unchanged until the release owner approves publishing. Do not tag this branch.
+
+## Install and roll back
+
+1. Exit Forever. Back up the existing PallyPulse folder and the account SavedVariables/PallyPulse.lua file. The test build uses the same saved assignments.
+2. Extract the test ZIP into _forever_/Interface/AddOns. Confirm there is one PallyPulse/PallyPulse.toc. Disable automatic updates for this test.
+3. Enable Lua errors with /console scriptErrors 1 and /reload. Check the addon list for the test version. To revert, exit the game and restore both backups.
+
+## In-game checks
+
+| Scenario | Expected |
+|---|---|
+| Open the Paladin spellbook and /pulse | SpellBookFrame clients show a button beneath the book. Check placement at normal and reduced UI scale, close button, tabs, options and key bindings. |
+| Save a class layout then load it | No immediate changed label. Automatic exceptions clear. Manual exclusions survive. |
+| Save a named raid profile | Matching groups are marked in Presets. Load restores the editable named rows, exceptions, locks, auras and present Oath targets. |
+| Test mode then /reload | Live assignments survive. No fake assignments reach another player. |
+| Two clients on this build | Set, change and remove an exception. Sync, Clear All and compare both screens. Retry with one PallyPower user. Check for incomplete sync warnings. |
+| Right-click a duplicate warning | Only safe unlocked rows change. Click normally to highlight. |
+| Two paladins and two marked tanks | Preassigned tanks stay covered. Empty Oath assignments prefer the free tank. |
+| Mouseover Oath | Failed casts do not redirect the assignment. A successful cast follows the recipient when Forever supplies a readable name. An unreadable recipient has no invented timer. |
+| Pull with two unbuffed players | Enable /pulse debug trace. Target an enemy and press Smart Buff once per GCD. Verify prepared actions, then select an assigned friendly, an excluded friendly and an outsider. Excluded and unmatched targets must receive nothing. |
+| Death, rez, Freedom, zoning, range change or raid reorder | Combat timers are estimates. Check that stale targets are skipped where identity is readable. Confirm a fresh scan and recovery after combat. Verify Shift-click and Alt separately. |
+| Turn off Refresh Oath when idle | Empty queue does nothing. Right-click still casts assigned Oath. |
+| Raid performance | Compare /pulse debug cpu before and after zoning, group sync, repeated window opens and multi-pull combat. Check /pulse debug probe outside combat only. |
+
+Record client build, group size, target, actual spell, trace and the first Lua error. Do not merge until the combat, targeting and sync cases pass in Forever.
+
+## Boundaries
+
+The game controls protected actions. The secure handler can advance on a press even when a cast fails. A short retry window reduces skipped entries. It cannot discover new missing buffs in combat. Target checks depend on the identity functions Forever exposes to secure handlers. Group coordination requires both clients to support snapshot messages for full replacement. Legacy PallyPower has no Oath equivalent. Clearing class assignments does not erase named profiles.
+
+Run the offline checks from the repository root with `lua5.1 tests/regression.lua`. They execute the addon modules and the click snippet with mock APIs. They cannot reproduce Blizzard's secure execution environment or validate rendering.

@@ -191,6 +191,9 @@ function ns.BuildOptions(P, top)
     Add(W.Stepper(current, "Low symbol warning", function() return ns.db.reagentWarn or 0 end,
         function(v) ns.db.reagentWarn = v; ns.dirty = true end, 5, 0, 100, function(v) return v == 0 and "Off" or Int(v) end,
         "Warns on the bar when you carry fewer Symbols of Kings than this."))
+    Add(W.Check(current, "Refresh Oath when idle", function() return ns.db.idleOath ~= false end,
+        function(v) ns.db.idleOath = v; ns.dirty = true end,
+        "Allow Smart Buff to refresh Oath when the queue is empty. Right-click still casts Oath."))
     Add(W.Check(current, "Righteous Fury when tanking", function() return ns.db.rfReminder end,
         function(v) ns.db.rfReminder = v; ns.dirty = true end,
         "Smart Buff adds Righteous Fury while you're marked as a tank."))
@@ -462,3 +465,4 @@ function ns.RefreshOptions()
 end
 
 function ns.HideSettings() end
+

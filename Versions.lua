@@ -26,7 +26,7 @@ function ns.NoteAddon(name, addon, ver)
         newerSeen = ver
         ns.Print(("New version available: %s"):format(ver))
     end
-    if ns.RefreshWindow then ns.RefreshWindow() end
+    if ns.OnAssignmentsChanged then ns.OnAssignmentsChanged() end
 end
 
 ns.comm["V"] = function(sender, ver) ns.NoteAddon(sender, "PallyPulse", ver) end
@@ -108,3 +108,4 @@ f:SetScript("OnEvent", function()
     end
     if C_Timer and C_Timer.After then C_Timer.After(8, check) else check() end
 end)
+

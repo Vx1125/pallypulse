@@ -50,6 +50,7 @@ local checking = false    -- a ready check is running; after it ends the statuse
 
 -- every buff name on a unit (with its icon)
 local function BuffsOn(unit)
+    if InCombatLockdown() then return {} end
     local have = {}
     local modern = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
     for i = 1, 40 do
@@ -462,6 +463,7 @@ function ns.KeepOnScreen(f, key)
 end
 
 function ns.RefreshReadyCheck()
+    if InCombatLockdown() then return end
     if not win or not win:IsShown() then return end
     local list = SortedRoster()
     local me = ns.Me()
@@ -778,3 +780,4 @@ ev:SetScript("OnEvent", function(_, event)
         end
     end
 end)
+

@@ -192,9 +192,11 @@ end
 
 -- far: out of range for your blessing. Shown dim and still, so it's clear a press won't reach.
 local function SetSlot(s, icon, left, missing, far)
+    local combat = InCombatLockdown()
+    if combat then missing = false end
     s.icon:SetTexture(icon or W.QUESTION)
     s.icon:SetDesaturated((missing or far) and true or false)
-    s.timer:SetText(missing and "" or W.FormatTime(left))
+    s.timer:SetText(combat and (left and ("~" .. W.FormatTime(left)) or "?") or (missing and "" or W.FormatTime(left)))
     s.bang:SetShown(missing and true or false)
     local c = (missing and not far) and S.bad or (far and S.dim) or s.border
     s:SetBackdropBorderColor(c[1], c[2], c[3], 1)
@@ -336,3 +338,4 @@ function ns.DebugFrames()
     end
     if n == 0 then ns.Print("No party/raid frames found.") end
 end
+

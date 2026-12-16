@@ -8,7 +8,8 @@ function ns.RCScale() return ns.db.rcScale or ns.WinScale() end
 local function Rescale(f, scale, key)
     if not f or math.abs((f:GetScale() or 1) - scale) < 0.001 then return end
     local l, t = f:GetLeft(), f:GetTop()
-    if not l or (InCombatLockdown() and f:IsProtected()) then f:SetScale(scale) return end
+    if InCombatLockdown() and f:IsProtected() then return end
+    if not l then f:SetScale(scale) return end
     local k = f:GetScale() / scale
     f:SetScale(scale)
     f:ClearAllPoints()
@@ -88,3 +89,4 @@ function ns.ProfileReport()
     end
     since = GetTime()
 end
+

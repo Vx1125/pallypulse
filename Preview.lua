@@ -45,7 +45,7 @@ for _, f in ipairs(FAKES) do fakeNames[f[1]] = true end
 function ns.IsFake(unit)
     return type(unit) == "string" and unit:sub(1, #PREFIX) == PREFIX
 end
-function ns.IsFakeName(name) return name and fakeNames[name] or false end
+function ns.IsFakeName(name) return ns.preview and name and fakeNames[name] or false end
 
 local byName = {}
 
@@ -92,19 +92,20 @@ local function Seed()
     end
 end
 
--- Remove everything test mode left behind
-local function Cleanup()
-    for name in pairs(fakeNames) do
-        ns.assign[name] = nil
-        ns.db.auraAssign[name] = nil
-        ns.oath[name] = nil
-        ns.caps[name], ns.oathCap[name], ns.auraCaps[name] = nil, nil, nil
-        ns.db.roleOverride[name] = nil
-        ns.db.requests[name] = nil
-        ns.db.override[name], ns.db.autoOverride[name] = nil, nil
+-- Never write test data into SavedVariables, even during /reload.
+local live
+local function SwapPreview(on)
+    if on then
+        live = {}
+        for _, key in ipairs({ "db", "caps", "oathCap", "auraCaps", "auraMemory", "inferred", "handCast" }) do
+            live[key] = ns[key]
+            ns[key] = CopyTable(ns[key] or {})
+        end
+    else
+        for key, value in pairs(live) do ns[key] = value end
+        live = nil
     end
-    for _, t in pairs(ns.db.override) do for name in pairs(fakeNames) do t[name] = nil end end
-    for _, t in pairs(ns.db.autoOverride) do for name in pairs(fakeNames) do t[name] = nil end end
+    ns.assign, ns.oath = ns.db.assign, ns.db.oath
 end
 
 -- Time left on a fake player's blessing, from whoever is assigned to give it
@@ -137,14 +138,9 @@ end
 
 -- wrap the roster, status and edit functions
 local origScan = ns.ScanRoster
-local cleaned = false
 function ns.ScanRoster(...)
     origScan(...)
-    if ns.preview then
-        AddFakes()
-    elseif not cleaned and ns.db then
-        cleaned = true; Cleanup()          -- leftovers from a /reload during test mode
-    end
+    if ns.preview then AddFakes() end
 end
 
 local origEligible = ns.Eligible
@@ -220,12 +216,17 @@ end
 
 function ns.SetPreview(on)
     if InCombatLockdown() then return end
+    if (not not ns.preview) == (not not on) then return end
     HookBar()
+    SwapPreview(on)
     ns.preview = on and true or false
-    if ns.preview then Seed() else Cleanup() end
+    if ns.preview then Seed() end
     if ns.ApplyBarVisibility then ns.ApplyBarVisibility() end
     ns.ScanRoster()
-    if ns.AutoOverrides then ns.AutoOverrides() end
+    if ns.preview then ns.AutoOverrides() else ns.RequestSync() end
+    ns.BeginScan()
+    ns.QueueSmart()
+    if ns.RefreshBar then ns.RefreshBar() end
     ns.dirty = true
     if ns.RefreshWindow then pcall(ns.RefreshWindow) end
     if ns.RefreshOptions then pcall(ns.RefreshOptions) end
@@ -238,3 +239,4 @@ function ns.SetPreview(on)
 end
 
 function ns.TogglePreview() ns.SetPreview(not ns.preview) end
+

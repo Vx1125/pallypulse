@@ -47,6 +47,7 @@ local function SafeUnit(fn, unit, default)
 end
 
 local function GroupChannel()
+    if ns.preview then return end
     if IsInGroup(LE_PARTY_CATEGORY_INSTANCE or 2) then return "INSTANCE_CHAT" end
     if IsInRaid() then return "RAID" end
     if IsInGroup() then return "PARTY" end
@@ -56,7 +57,7 @@ end
 -- Forever characters can have surnames ("First Last"), which PallyPower keys by the full name.
 -- Names can come back secret in combat (the target's, say): treat those as unknown.
 local function StripRealm(name)
-    if not name or not Readable(name) or type(name) ~= "string" then return nil end
+    if not Readable(name) or not name or type(name) ~= "string" then return nil end
     return (name:gsub("%-[^%-]+$", ""))
 end
 local function FullName(unit)
@@ -117,6 +118,7 @@ end
 
 -- Modules register extra message handlers here: ns.comm["X"] = function(sender, a, b, c, d) end
 ns.comm = {}
+ns.nativePeers = {}
 -- ...and things to broadcast whenever a sync is requested.
 ns.syncHooks = {}
 
@@ -168,7 +170,17 @@ function ns.ScanRoster()
         if b == me then return false end
         return a < b
     end)
-    if ns.FillNewClasses then ns.FillNewClasses() end
+    if not ns.preview and ns.PruneGroup and not InCombatLockdown() then
+        -- A zoning roster often contains empty tokens. Do not expire records on a partial scan.
+        local generation = (ns.pruneGeneration or 0) + 1
+        ns.pruneGeneration = generation
+        C_Timer.After(5, function()
+            if generation ~= ns.pruneGeneration or ns.preview or InCombatLockdown() then return end
+            local expected = IsInRaid() and GetNumGroupMembers() or (1 + GetNumSubgroupMembers())
+            if #ns.roster == expected then ns.PruneGroup() end
+        end)
+    end
+    if not ns.preview and ns.FillNewClasses then ns.FillNewClasses() end
     ns.dirty = true
 end
 
@@ -239,6 +251,7 @@ end
 -- Comm
 -- ---------------------------------------------------------------------------
 local function Send(msg, target)
+    if ns.preview then return end
     if target then
         if SendAddon then SendAddon(PREFIX, msg, "WHISPER", target) end
         return
@@ -342,6 +355,7 @@ function ns.OathStatus()
     local mem = ns.auraMemory[memKey]
     if mem and mem <= now then mem = nil end
 
+    if combat then return unit, mem and mem - now or nil, mem and "estimated" or "unknown" end
     local found, e, unsure = ScanOath(unit, "HELPFUL|PLAYER")
     if found then
         e = e or mem or (now + ns.OATH.duration)
@@ -353,7 +367,6 @@ function ns.OathStatus()
         ns.auraMemory[memKey] = nil
         return unit, nil
     end
-    if combat and mem then return unit, mem - now end
     local anyFound, anyE, anyUnsure = ScanOath(unit, "HELPFUL")
     if anyFound then return unit, anyE and (anyE - now) or mem and (mem - now) or math.huge end
     local blind = unsure or anyUnsure
@@ -361,7 +374,6 @@ function ns.OathStatus()
     if not combat and not blind and target ~= Me() then ns.auraMemory[memKey] = nil; return unit, nil end
     -- Auras hidden (combat, or battlegrounds even out of combat): trust your last cast.
     if mem then return unit, mem - now end
-    if combat and blind then return unit, math.huge end
     return unit, nil
 end
 
@@ -371,6 +383,8 @@ end
 
 local syncedPals = ""
 function ns.RequestSync()
+    if ns.preview then return end
+    ns.syncIncomplete = false
     syncedPals = table.concat(ns.paladins, ",")
     if ns.CompatRequest then ns.CompatRequest() end
     Send("Q")
@@ -413,7 +427,7 @@ local replyPending
 local function OnAddonMessage(prefix, text, channel, sender)
     if prefix ~= PREFIX then return end
     sender = StripRealm(Ambiguate(sender or "", "none"))
-    if sender == Me() then return end
+    if not sender or sender == Me() or not UnitForName(sender) then return end
     local cmd, a, b, c, d = strsplit("|", text)
     if cmd == "Q" then
         -- several paladins may ask at once: answer once, a moment later, staggered
@@ -427,6 +441,7 @@ local function OnAddonMessage(prefix, text, channel, sender)
             end)
         end
     elseif cmd == "C" then
+        ns.nativePeers[sender] = true
         local caps, oath, acaps = {}, false, {}
         for k in (a or ""):gmatch("[^,]+") do
             if ns.BY_KEY[k] then caps[k] = true end
@@ -439,7 +454,7 @@ local function OnAddonMessage(prefix, text, channel, sender)
         if ns.OnAssignmentsChanged then ns.OnAssignmentsChanged() end
     elseif cmd == "A" then
         local pal, class, key = a, b, c
-        if not (pal and class and key) then return end
+        if not (pal and UnitForName(pal) and class and key) then return end
         if not tContains(ns.CLASSES, class) then return end
         if key ~= "NONE" and not ns.BY_KEY[key] then return end
         -- Only the paladin themselves or a leader / assistant may change a row.
@@ -447,7 +462,7 @@ local function OnAddonMessage(prefix, text, channel, sender)
         ns.SetAssignment(pal, class, key, false)
     elseif cmd == "O" then
         local pal, target = a, b
-        if not (pal and target) then return end
+        if not (pal and UnitForName(pal) and target) then return end
         if sender ~= pal and not HasAuthority(UnitForName(sender)) then return end
         ns.SetOath(pal, target, false)
     elseif ns.comm[cmd] then
@@ -650,13 +665,24 @@ end
 function ns.AutoOath()
     local tanks = ns.FindTanks()
     if #tanks == 0 then return end
-    local n = 0
+    local counts, order = {}, {}
     for _, pal in ipairs(ns.paladins) do
+        order[#order + 1] = pal
+        local t = ns.oath[pal]
+        if t then counts[t] = (counts[t] or 0) + 1 end
+    end
+    table.sort(order)
+    for _, pal in ipairs(order) do
         local current = ns.oath[pal]
         local valid = current and UnitForName(current)
         if ns.oathCap[pal] and ns.CanEditRow(pal) and not valid then
-            n = n + 1
-            ns.oath[pal] = tanks[((n - 1) % #tanks) + 1]
+            local choice = tanks[1]
+            for _, t in ipairs(tanks) do
+                if (counts[t] or 0) < (counts[choice] or 0) then choice = t end
+            end
+            counts[choice] = (counts[choice] or 0) + 1
+            ns.oath[pal] = choice
+            if pal == Me() then ns.db.oathAutoPick = choice end
         end
     end
 end
@@ -668,7 +694,7 @@ end
 -- ns.db.oathAutoPick: the name this feature chose last (saved), so we know which picks are ours
 
 function ns.AutoOathSelf()
-    if not ns.db or not ns.db.autoOath then return end
+    if not ns.db or not ns.db.autoOath or InCombatLockdown() or ns.preview then return end
     local me = Me()
     if not ns.oathCap[me] then return end
     local tanks = ns.FindTanks()
@@ -697,7 +723,22 @@ function ns.AutoOathSelf()
         if pal ~= me and ns.oath[pal] then taken[ns.oath[pal]] = true end
     end
     local choice
-    for _, t in ipairs(tanks) do if not taken[t] then choice = t break end end
+    -- Peers see themselves first in the roster. Resolve simultaneous empty picks
+    -- by character name, so both clients reserve the same slots.
+    local waiting = {}
+    for _, pal in ipairs(ns.paladins) do
+        if ns.oathCap[pal] and (pal == me or not UnitForName(ns.oath[pal])) then
+            waiting[#waiting + 1] = pal
+        end
+    end
+    table.sort(waiting)
+    for _, pal in ipairs(waiting) do
+        choice = nil
+        for _, t in ipairs(tanks) do if not taken[t] then choice = t break end end
+        choice = choice or tanks[1]
+        if pal == me then break end
+        taken[choice] = true
+    end
     choice = choice or tanks[1]
     if choice == current then return end
 
@@ -800,6 +841,8 @@ function ns.ClearAll()
             if ns.db.classHand then ns.db.classHand[pal] = nil end
             if ns.db.auraAssign then ns.db.auraAssign[pal] = nil end
             ns.BroadcastRow(pal)
+            ns.BroadcastOverrides(pal)
+            ns.SetAura(pal, nil, true)
         end
     end
     RunSyncHooks()
@@ -811,6 +854,7 @@ end
 -- Announce (only when the player clicks the button or types the command)
 -- ---------------------------------------------------------------------------
 function ns.Announce()
+    if ns.preview then return end
     local chan = GroupChannel()
     if not chan then ns.Print("Not in a group."); return end
     local names = LOCALIZED_CLASS_NAMES_MALE or {}
@@ -860,6 +904,7 @@ function ns.InvalidateScan(unit) if unit then scanCache[unit] = nil; handCache[u
 
 -- Name of a hand blessing (Freedom / Protection / Sacrifice) that *you* have on unit, or false.
 function ns.HandActive(unit)
+    if InCombatLockdown() then return false end
     local c = handCache[unit]
     if c ~= nil then return c end
     local found = false
@@ -890,6 +935,7 @@ end
 
 -- Returns { KEY = expirationTime (0 when no duration) } for blessings on unit.
 function ns.ScanBlessings(unit)
+    if InCombatLockdown() then return { _hidden = true } end
     local cached = scanCache[unit]
     if cached then return cached end
     local found = {}
@@ -984,7 +1030,8 @@ end
 function ns.Eligible(e)
     local u = e.unit
     if SafeUnit(UnitIsDeadOrGhost, u, false) then
-        ns.ForgetMember(e.name)        -- dying removes buffs
+        ns.ForgetMember(e.name)
+        ns.auraMemory[e.name .. "|OATH"] = nil
         return false
     end
     return SafeUnit(UnitExists, u, false) and SafeUnit(UnitIsConnected, u, true)
@@ -993,6 +1040,12 @@ end
 -- Seconds left on blessing `key` for roster entry e; math.huge = no duration; nil = missing.
 -- Remembers the last readable value so hidden ("secret") auras in combat don't read as missing.
 function ns.MemberRemaining(e, key)
+    if InCombatLockdown() then
+        local exp = ns.auraMemory[e.name .. "|" .. key]
+        if exp == 0 then return math.huge, "estimated" end
+        if exp and exp > GetTime() then return exp - GetTime(), "estimated" end
+        return nil, "unknown"
+    end
     local now = GetTime()
     local ok, buffs = pcall(ns.ScanBlessings, e.unit)
     local exp = ok and buffs[key] or nil
@@ -1026,7 +1079,7 @@ function ns.ClassStatus(class, key)
         local u = e.unit
         -- players with their own exception (override) are tracked separately, not by class
         local own = ns.KeyFor and ns.KeyFor(Me(), e)
-        if ns.Eligible(e) and (not own or own == key) then
+        if ns.Eligible(e) and own == key then
             total = total + 1
             local remaining = ns.MemberRemaining(e, key)
             if not remaining or remaining < thresh then
@@ -1063,6 +1116,9 @@ end
 function ns.GreaterSkipReason(key, class)
     local b = ns.BY_KEY[key]
     if not b or not ns.KnownSpell(b.greater, b.greaterId, true) then return nil end
+    for _, e in ipairs(ns.byClass[class] or {}) do
+        if ns.KeyFor(Me(), e) ~= key then return "individual assignments" end
+    end
     local n = class and ns.byClass[class] and #ns.byClass[class] or 0
     local min = ns.db.greaterMin or 2
     if class and n < min then
@@ -1080,7 +1136,12 @@ function ns.CastNames(key, class)
     if not b then return nil, nil end
     local greater = ns.KnownSpell(b.greater, b.greaterId, true) and b.greater or nil
     local single = (SpellKnownById(b.singleId) or SpellKnownByName(b.single)) and b.single or nil
-    if greater and single and ns.GreaterSkipReason(key, class) then greater = nil end
+    if greater then
+        for _, e in ipairs(ns.byClass[class] or {}) do
+            if ns.KeyFor(Me(), e) ~= key then return single, single end
+        end
+        if single and ns.GreaterSkipReason(key, class) then greater = nil end
+    end
     return greater or single, single or greater
 end
 
@@ -1156,6 +1217,47 @@ function ns.AssignmentConflicts()
         end
     end
     return list, cells
+end
+
+-- Only swap an unlocked duplicate when nobody loses an existing blessing.
+-- Require known capabilities and never rewrite personal exceptions.
+function ns.RepairConflicts()
+    if InCombatLockdown() then return end
+    local changed = 0
+    for _, conflict in ipairs(ns.AssignmentConflicts()) do
+        local class = conflict.class
+        for _, pal in ipairs(conflict.pals) do
+            local caps = ns.caps[pal]
+            if ns.CanEditRow(pal) and caps and not ns.ClassByHand(pal, class)
+                and not (ns.inferred[pal] and ns.inferred[pal][class]) then
+                for _, b in ipairs(ns.BLESSINGS) do
+                    if b.key ~= conflict.key and caps[b.key] then
+                        local safe, gain = true, false
+                        for _, e in ipairs(ns.byClass[class] or {}) do
+                            if not ns.IsException(pal, e) then
+                                local covered = false
+                                for _, other in ipairs(ns.paladins) do
+                                    if other ~= pal then
+                                        local k = ns.KeyFor(other, e)
+                                        if k == conflict.key then covered = true end
+                                        if k == b.key then safe = false end
+                                    end
+                                end
+                                if not covered then safe = false end
+                                gain = true
+                            end
+                        end
+                        if safe and gain then
+                            ns.SetAssignment(pal, class, b.key, true)
+                            changed = changed + 1
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
+    ns.Print(("Resolved %d duplicate assignments."):format(changed))
 end
 
 -- Coverage: does every player get as many different blessings as the paladins can give?
@@ -1319,12 +1421,14 @@ core:SetScript("OnEvent", function(_, event, ...)
             if ns.OnAssignmentsChanged then ns.OnAssignmentsChanged() end
         end)
     elseif event == "CHAT_MSG_ADDON" then
+        if ns.preview then return end
         if (...) == "PLPWR" then
             if ns.CompatReceive then ns.CompatReceive(...) end
         else
             OnAddonMessage(...)
         end
     elseif event == "UNIT_AURA" then
+        if InCombatLockdown() then return end
         -- only you and your group matter; target, focus and nameplate auras fire constantly
         local unit = ...
         if ns.IsGroupUnit(unit) then
@@ -1332,13 +1436,24 @@ core:SetScript("OnEvent", function(_, event, ...)
             ns.dirty = true
         end
     elseif event == "PLAYER_REGEN_ENABLED" then
+        ns.BeginScan()
+        ns.ScanRoster()
+        ns.ScheduleAutoOath()
+        C_Timer.After(0.4, function()
+            if not InCombatLockdown() then
+                ns.BeginScan()
+                ns.dirty = true
+                ns.QueueSmart()
+                if ns.RefreshWindow then ns.RefreshWindow() end
+                if ns.RefreshReadyCheck then ns.RefreshReadyCheck() end
+            end
+        end)
         ns.dirty = true
         ns.layoutDirty = true
         if ns.QueueSmart then ns.QueueSmart() end
     elseif event == "PLAYER_REGEN_DISABLED" then
-        -- Last moment attributes can change: disarm the smart button so it can't fire a
-        -- stale cast during combat (the queue can't be updated once combat starts).
-        if ns.ArmCombatQueue then ns.ArmCombatQueue() end
+        -- Secure actions were prepared before lockdown. Never write them here.
+        ns.BeginScan()
         ns.dirty = true
     end
 end)
@@ -1370,7 +1485,9 @@ end
 
 -- /pulse debug [test | trace | frames | auras]
 function ns.Debug(arg)
+    if InCombatLockdown() and (arg == "probe" or arg == "auras") then ns.Print("Aura reads resume after combat.") return end
     local me = ns.Me()
+    if arg == "test" and InCombatLockdown() then ns.Print("Live buff checks resume after combat.") return end
     if arg == "test" then
         -- what Smart Buff would do right now, without casting anything
         if ns.BeginScan then ns.BeginScan() end
@@ -1456,3 +1573,4 @@ function ns.Debug(arg)
         ns.Print("/pulse debug test | trace | frames | auras | specs | cpu")
     end
 end
+

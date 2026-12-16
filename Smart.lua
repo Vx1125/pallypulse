@@ -49,7 +49,7 @@ function ns.Candidates()
     local me = ns.Me()
     local row = ns.assign[me] or {}
     local thresh = ns.db.refresh
-    local stats = { missing = 0, expiring = 0, far = 0, held = 0 }
+    local stats = { missing = 0, expiring = 0, far = 0, held = 0, casts = {} }
     local jobs = {}
 
     local function add(score, job)
@@ -109,7 +109,9 @@ function ns.Candidates()
         for ri, e in ipairs(list or {}) do
             local key = ns.KeyFor(me, e)
             if key and ns.BY_KEY[key] then
-                local spell, single = ns.CastNames(key, class)
+                local id = class .. "|" .. key
+                if not stats.casts[id] then stats.casts[id] = { ns.CastNames(key, class) } end
+                local spell, single = unpack(stats.casts[id])
                 if classException or key ~= classKey then spell = single or spell end
                 local b = ns.BY_KEY[key]
                 local label = b.single:gsub("^Blessing of ", "")
@@ -151,6 +153,7 @@ end
 -- The single best cast right now (in range only).
 function ns.NextBuff()
     local jobs, stats = ns.Candidates()
+    stats.jobs = jobs
     for _, job in ipairs(jobs) do
         if job.near then return job, stats end
     end
@@ -190,8 +193,14 @@ end
 function ns.QueueSmart()
     local btn = ns.smartBtn
     if not btn or InCombatLockdown() then return end
-    btn:SetAttribute("cq-on", nil)        -- live mode: the secure snippet stays out of the way
-    btn.combatQueue = nil
+    if ns.preview then
+        btn:SetAttribute("cq-on", nil)
+        btn:SetAttribute("type1", nil)
+        btn:SetAttribute("type2", nil)
+        btn:SetAttribute("alt-type1", nil)
+        btn.combatQueue, btn.job = nil, nil
+        return
+    end
     local job, stats = ns.NextBuff()
     btn.stats = stats
     local ounit = SetOathAttributes(btn)
@@ -199,7 +208,7 @@ function ns.QueueSmart()
         btn:SetAttribute("type1", "spell")
         btn:SetAttribute("spell1", job.spell)
         btn:SetAttribute("unit1", job.unit)
-    elseif ounit then
+    elseif ounit and ns.db.idleOath ~= false then
         -- nothing else to cast: the key refreshes Oath of Light (same as in combat)
         btn:SetAttribute("type1", "spell")
         btn:SetAttribute("spell1", ns.OATH.name)
@@ -210,31 +219,30 @@ function ns.QueueSmart()
         btn:SetAttribute("unit1", nil)
     end
     btn.job = job
+    if ns.combatQueueAvailable then ns.ArmCombatQueue(stats.jobs, stats.casts) end
 end
 
--- PLAYER_REGEN_DISABLED: the last moment attributes can be set from normal addon code.
+-- Arm on live refresh. PLAYER_REGEN_DISABLED may already be too late.
 -- Freeze the queue into the button for the secure snippet to step through in combat.
-function ns.ArmCombatQueue()
+function ns.ArmCombatQueue(prepared, casts)
     local btn = ns.smartBtn
     if not btn or InCombatLockdown() then return end
     -- No fresh scan here: auras may already be hidden as combat starts. The last out-of-combat
     -- reads (plus the remembered expiries) are the trustworthy picture of who is missing what.
 
-    -- old entries
-    local oldN = btn:GetAttribute("cq-n") or 0
-    for i = 1, oldN do
-        btn:SetAttribute("cq-u" .. i, nil); btn:SetAttribute("cq-s" .. i, nil)
+    local function put(k, v)
+        if btn:GetAttribute(k) ~= v then btn:SetAttribute(k, v) end
     end
-
+    -- cq-n and rb-n bound the active entries. Reuse unchanged secure attributes.
     -- Only players with the blessing *missing* go in: refreshing a blessing that still has
     -- minutes left isn't worth a GCD mid-fight. Oath is handled separately (right-click /
     -- fallback). A greater blessing covers a whole class, so one entry per class is enough.
-    local jobs = ns.Candidates()
+    local jobs = prepared or ns.Candidates()
     local queue, seenClass = {}, {}
     for _, job in ipairs(jobs) do
         -- job.near: visible and in spell range right now. There is no range check inside
         -- protected code, so anyone out of range at the pull is left for after combat.
-        if job.key ~= "OATH" and job.remaining == nil and job.near and #queue < MAX_QUEUE then
+        if job.class and job.remaining == nil and job.near and #queue < MAX_QUEUE then
             if not job.greater or not seenClass[job.class] then
                 if job.greater then seenClass[job.class] = true end
                 queue[#queue + 1] = job
@@ -242,12 +250,14 @@ function ns.ArmCombatQueue()
         end
     end
     for i, job in ipairs(queue) do
-        btn:SetAttribute("cq-u" .. i, job.unit)
-        btn:SetAttribute("cq-s" .. i, job.spell)
+        put("cq-u" .. i, job.unit)
+        put("cq-g" .. i, ns.SafeUnit(UnitGUID, job.unit, nil))
+        put("cq-name" .. i, job.name)
+        put("cq-s" .. i, job.spell)
     end
-    btn:SetAttribute("cq-n", #queue)
-    btn:SetAttribute("cq-i", 1)
-    btn:SetAttribute("cq-cur", nil); btn:SetAttribute("cq-t", nil)
+    put("cq-n", #queue)
+    put("cq-i", 1)
+    put("cq-cur", nil); put("cq-t", nil)
 
     -- Which click edge actually casts (key down by default on modern clients).
     local castDown = true
@@ -255,57 +265,31 @@ function ns.ArmCombatQueue()
         if C_CVar and C_CVar.GetCVarBool then castDown = C_CVar.GetCVarBool("ActionButtonUseKeyDown")
         elseif GetCVarBool then castDown = GetCVarBool("ActionButtonUseKeyDown") end
     end)
-    btn:SetAttribute("castdown", castDown and true or false)
+    put("castdown", castDown and true or false)
 
-    -- Re-bless map for the snippet: every group member's unit, GUID and name, and the blessing
-    -- you give them, plus one blessing per class where the whole class gets the same one.
-    -- Used to re-bless your friendly target (e.g. after Blessing of Protection replaced their
-    -- Might).
-    local oldR = btn:GetAttribute("rb-n") or 0
-    for i = 1, oldR do
-        btn:SetAttribute("rb-u" .. i, nil); btn:SetAttribute("rb-s" .. i, nil)
-        btn:SetAttribute("rb-g" .. i, nil); btn:SetAttribute("rb-nm" .. i, nil)
-    end
-    for _, c in ipairs(ns.CLASSES) do btn:SetAttribute("rc-" .. c, nil) end
-    local rn, distinct, nDistinct, onlySpell = 0, {}, 0, nil
-    local byClass = {}          -- class -> its one spell, or false when players differ
+    -- Omit unassigned players. Only an exact, positive match may re-bless.
+    local rn = 0
     for _, e in ipairs(ns.roster) do
         local key = ns.KeyFor(ns.Me(), e)
         if key and ns.BY_KEY[key] then
-            local _, single = ns.CastNames(key, e.class)
+            local pair = casts and casts[e.class .. "|" .. key]
+            local single
+            if pair then single = pair[2] else single = select(2, ns.CastNames(key, e.class)) end
             if single then
                 rn = rn + 1
-                btn:SetAttribute("rb-u" .. rn, e.unit)
-                btn:SetAttribute("rb-s" .. rn, single)
-                local g, nm
-                pcall(function() g = UnitGUID(e.unit); nm = UnitName(e.unit) end)
-                if ns.Readable(g) then btn:SetAttribute("rb-g" .. rn, g) end
-                if ns.Readable(nm) then btn:SetAttribute("rb-nm" .. rn, nm) end
-                if not distinct[single] then distinct[single] = true; nDistinct = nDistinct + 1; onlySpell = single end
-                if byClass[e.class] == nil then byClass[e.class] = single
-                elseif byClass[e.class] ~= single then byClass[e.class] = false end
+                put("rb-u" .. rn, e.unit)
+                put("rb-s" .. rn, single)
+                put("rb-g" .. rn, ns.SafeUnit(UnitGUID, e.unit, nil))
+                put("rb-nm" .. rn, e.name)
             end
         end
     end
-    for c, sp in pairs(byClass) do if sp then btn:SetAttribute("rc-" .. c, sp) end end
-    btn:SetAttribute("rb-n", rn)
-    btn:SetAttribute("rb-one", nDistinct == 1 and onlySpell or nil)   -- used if the client can't match units
-
-    local ounit = SetOathAttributes(btn)
-    -- Pre-load the first press so it works even before the snippet has run once.
-    local first = queue[1]
-    btn:SetAttribute("type1", (first or ounit) and "spell" or nil)
-    btn:SetAttribute("spell1", first and first.spell or (ounit and ns.OATH.name) or nil)
-    btn:SetAttribute("unit1", first and first.unit or ounit or nil)
-
+    put("rb-n", rn)
+    local ou = btn:GetAttribute("oath-u")
+    put("oath-g", ou and ns.SafeUnit(UnitGUID, ou, nil))
+    put("oath-name", ou and ns.oath[ns.Me()])
+    put("idle-oath", ns.db.idleOath ~= false)
     btn.combatQueue = queue
-    if ns.trace then
-        ns.Print(("|cffffff00trace|r combat start: %d in queue, same-blessing fallback=%s, self (Alt)=%s"):format(
-            #queue, tostring(btn:GetAttribute("rb-one")), tostring(ns.selfSpell)))
-        for i, job in ipairs(queue) do
-            ns.Print(("|cffffff00trace|r   %d. %s -> %s (%s)"):format(i, job.spell, job.unit, job.name))
-        end
-    end
     btn:SetAttribute("cq-on", true)
 end
 
@@ -313,9 +297,9 @@ end
 ns.DisarmSmart = ns.ArmCombatQueue
 
 -- Runs inside Blizzard's protected code on every click, in or out of combat.
--- Out of combat "cq-on" is unset and it does nothing (the live queue is used instead).
+-- Only the [combat] condition selects the frozen queue.
 local SNIPPET = [=[
-    if not self:GetAttribute("cq-on") then return end
+    if not self:GetAttribute("cq-on") or not SecureCmdOptionParse("[combat] 1") then return end
     if button ~= "LeftButton" then return end
     if IsAltKeyDown and IsAltKeyDown() then return end   -- Alt = self-cast, handled by alt- attributes
     if down ~= nil and down ~= self:GetAttribute("castdown") then return end
@@ -323,36 +307,28 @@ local SNIPPET = [=[
     -- 1. A friendly target: cast the blessing you're assigned to give *them*
     --    (target yourself to re-bless yourself, e.g. after Freedom).
     if SecureCmdOptionParse("[@target,help,nodead] 1") then
-        -- Match the target to a group member with whatever this client allows here.
         local s
-        local m = self:GetAttribute("rb-n") or 0
-        if UnitIsUnit then
-            for k = 1, m do
-                local u = self:GetAttribute("rb-u" .. k)
-                if u and UnitIsUnit("target", u) then s = self:GetAttribute("rb-s" .. k) break end
+        for k = 1, self:GetAttribute("rb-n") or 0 do
+            local u = self:GetAttribute("rb-u" .. k)
+            local g = self:GetAttribute("rb-g" .. k)
+            local match
+            if UnitGUID and g then
+                match = UnitGUID("target") == g
+            elseif UnitName then
+                match = UnitName("target") == self:GetAttribute("rb-nm" .. k)
+            elseif UnitIsUnit and u then
+                match = UnitIsUnit("target", u)
             end
-        elseif UnitGUID then
-            local g = UnitGUID("target")
-            for k = 1, m do
-                if g and self:GetAttribute("rb-g" .. k) == g then s = self:GetAttribute("rb-s" .. k) break end
-            end
-        elseif UnitName then
-            local nm = UnitName("target")
-            for k = 1, m do
-                if nm and self:GetAttribute("rb-nm" .. k) == nm then s = self:GetAttribute("rb-s" .. k) break end
-            end
+            if match then s = self:GetAttribute("rb-s" .. k) break end
         end
-        if not s and UnitClass then
-            local _, c = UnitClass("target")
-            if c then s = self:GetAttribute("rc-" .. c) end
-        end
-        if not s then s = self:GetAttribute("rb-one") end
         if s then
             self:SetAttribute("type1", "spell")
             self:SetAttribute("spell1", s)
             self:SetAttribute("unit1", "target")
-            return
+        else
+            self:SetAttribute("type1", nil)
         end
+        return
     end
 
     -- 2. No friendly target (e.g. you're targeting a mob): anyone missing a blessing at the pull.
@@ -366,7 +342,10 @@ local SNIPPET = [=[
     local cur, last = self:GetAttribute("cq-cur"), self:GetAttribute("cq-t")
     if now and cur and last and now - last < 1.5 then
         local u = self:GetAttribute("cq-u" .. cur)
-        if u and UnitExists(u) then
+        local g = self:GetAttribute("cq-g" .. cur)
+        if u and UnitExists(u) and (not UnitGUID or not g or UnitGUID(u) == g)
+            and (UnitGUID or not UnitName or UnitName(u) == self:GetAttribute("cq-name" .. cur))
+            and not (UnitIsDead and UnitIsDead(u)) then
             self:SetAttribute("type1", "spell")
             self:SetAttribute("spell1", self:GetAttribute("cq-s" .. cur))
             self:SetAttribute("unit1", u)
@@ -378,7 +357,10 @@ local SNIPPET = [=[
         local u = self:GetAttribute("cq-u" .. i)
         local s = self:GetAttribute("cq-s" .. i)
         i = i + 1
-        if u and UnitExists(u) and not (UnitIsDead and UnitIsDead(u)) and not (UnitIsGhost and UnitIsGhost(u)) then
+        local g = self:GetAttribute("cq-g" .. (i - 1))
+        if u and UnitExists(u) and (not UnitGUID or not g or UnitGUID(u) == g)
+            and (UnitGUID or not UnitName or UnitName(u) == self:GetAttribute("cq-name" .. (i - 1)))
+            and not (UnitIsDead and UnitIsDead(u)) and not (UnitIsGhost and UnitIsGhost(u)) then
             self:SetAttribute("cq-i", i)
             self:SetAttribute("cq-cur", i - 1)
             if now then self:SetAttribute("cq-t", now) end
@@ -392,7 +374,9 @@ local SNIPPET = [=[
 
     -- 3. Nothing else to do: Oath of Light on your Oath target.
     local ou = self:GetAttribute("oath-u")
-    if ou then
+    local og = self:GetAttribute("oath-g")
+    if ou and self:GetAttribute("idle-oath") and (not UnitGUID or not og or UnitGUID(ou) == og)
+        and (UnitGUID or not UnitName or UnitName(ou) == self:GetAttribute("oath-name")) then
         self:SetAttribute("type1", "spell")
         self:SetAttribute("spell1", self:GetAttribute("oath-s"))
         self:SetAttribute("unit1", ou)
@@ -434,8 +418,7 @@ function ns.WireSmart(btn)
         SecureHandlerWrapScript(btn, "OnClick", header, SNIPPET)
     end)
     ns.combatQueueAvailable = ok
-    -- Can protected code tell which group member your target is? If not, in-combat re-bless
-    -- only works when you give every class the same blessing.
+    -- Probe available identity functions for the combat preview.
     if ok and header then
         pcall(function()
             header:Execute([[
@@ -446,13 +429,25 @@ function ns.WireSmart(btn)
             ns.reblessExact = ns.reblessHow == "unit" or ns.reblessHow == "guid" or ns.reblessHow == "name"
         end)
     end
-    if not ok then ns.Print("Combat queue unavailable.") end
+    if not ok then
+        -- A client without the secure wrapper must never inherit the live action.
+        if RegisterStateDriver then
+            pcall(RegisterStateDriver, btn, "visibility", "[combat] hide; show")
+        end
+        ns.Print("Combat queue unavailable.")
+    end
 end
 
 -- What the combat queue will cast next (for the bar). Returns job or "oath" or nil, and how many left.
 function ns.CombatNext()
     local btn = ns.smartBtn
     if not btn or not btn.combatQueue then return nil, 0 end
+    local function Matches(unit, prefix)
+        local guid = btn:GetAttribute(prefix)
+        if not guid then return true end
+        local now = ns.SafeUnit(UnitGUID, unit, nil)
+        return not now or now == guid
+    end
     local n = btn:GetAttribute("cq-n") or 0
     local i = btn:GetAttribute("cq-i") or 1
     local q = btn.combatQueue
@@ -464,16 +459,11 @@ function ns.CombatNext()
         if ns.reblessExact ~= false then
             for k = 1, m do
                 local u = btn:GetAttribute("rb-u" .. k)
-                if u and ns.SafeUnit(function(x) return UnitIsUnit("target", x) end, u, false) then
+                if u and Matches("target", "rb-g" .. k) and ns.SafeUnit(function(x) return UnitIsUnit("target", x) end, u, false) then
                     spell = btn:GetAttribute("rb-s" .. k) break
                 end
             end
         end
-        if not spell and ns.reblessHow ~= "one" then
-            local c = ns.SafeUnit(function(u) return select(2, UnitClass(u)) end, "target", nil)
-            if c then spell = btn:GetAttribute("rc-" .. c) end
-        end
-        if not spell then spell = btn:GetAttribute("rb-one") end
         if spell then
             local key = ns.NAME2KEY[spell]
             return {
@@ -482,15 +472,17 @@ function ns.CombatNext()
                 combatRebless = true,
             }, 0
         end
+        return "blocked", 0
     end
-    -- the snippet advances on the press, so entry i is the one the next press will try
+    local cur, last = btn:GetAttribute("cq-cur"), btn:GetAttribute("cq-t")
+    if cur and last and GetTime() - last < 1.5 then i = cur end
     for k = i, n do
         local job = q[k]
-        if job and not ns.SafeUnit(UnitIsDeadOrGhost, job.unit, false) then
+        if job and Matches(job.unit, "cq-g" .. k) and ns.SafeUnit(UnitExists, job.unit, false) and not ns.SafeUnit(UnitIsDeadOrGhost, job.unit, false) then
             return job, n - k + 1
         end
     end
-    if btn:GetAttribute("oath-u") then return "oath", 0 end
+    if btn:GetAttribute("oath-u") and Matches(btn:GetAttribute("oath-u"), "oath-g") and btn:GetAttribute("idle-oath") then return "oath", 0 end
     return nil, 0
 end
 
@@ -500,39 +492,53 @@ end
 local watcher = CreateFrame("Frame")
 watcher:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
 watcher:RegisterEvent("UNIT_SPELLCAST_SENT")
-local sentTarget = {}   -- spellID -> target name from UNIT_SPELLCAST_SENT
+local sentTarget = {} -- one in-flight cast per spell, correlated by cast GUID
+local function Recipient(name)
+    if not name then return end
+    local candidate, count = nil, 0
+    for _, e in ipairs(ns.roster) do
+        if e.name == name then return e end
+        if FirstName(e.name) == name then candidate, count = e, count + 1 end
+    end
+    if count == 1 then return candidate end
+end
 local flyCast           -- { name, t }: last player-list click, if SENT gives no name
 
 function ns.NoteFlyCast(name) flyCast = { name = name, t = GetTime() } end
 watcher:SetScript("OnEvent", function(_, event, unit, a2, a3, a4)
-    if unit ~= "player" then return end
+    if unit ~= "player" or ns.preview then return end
     if event == "UNIT_SPELLCAST_SENT" then
         -- (unit, targetName, castGUID, spellID): remember who a hand blessing or blessing is going to
         local target, spellID = a2, a4
-        if ns.Readable(target) and ns.Readable(spellID) and type(target) == "string" and target ~= "" then
-            sentTarget[spellID] = ns.StripRealm(target)
+        if ns.Readable(spellID) and spellID then
+            sentTarget[spellID] = nil
+            if ns.Readable(target) and type(target) == "string" and target ~= "" then
+                sentTarget[spellID] = { name = ns.StripRealm(target), t = GetTime(),
+                    guid = ns.Readable(a3) and a3 or nil }
+            end
         end
         return
     end
     local spellID = a3
-    if not ns.Readable(spellID) then return end
+    if not ns.Readable(spellID) or not spellID then return end
+    local sent = sentTarget[spellID]
+    sentTarget[spellID] = nil
+    local recipient
+    if sent and GetTime() - sent.t < 5 and (not sent.guid or (ns.Readable(a2) and sent.guid == a2)) then
+        recipient = Recipient(sent.name)
+    end
     local name
     pcall(function()
         if C_Spell and C_Spell.GetSpellName then name = C_Spell.GetSpellName(spellID)
         elseif GetSpellInfo then name = GetSpellInfo(spellID) end
     end)
-    if not name or not ns.Readable(name) then return end
+    if not ns.Readable(name) or not name then return end
 
     -- Freedom / Protection / Sacrifice: that player's normal blessing from you is gone now.
     -- Remember them so Smart Buff puts it back first once the hand blessing ends.
     if ns.HAND[name] then
-        local target = sentTarget[spellID]
-        sentTarget[spellID] = nil
+        local target = recipient and recipient.name
         if target then
-            -- the SENT event may give a first name only; match it to the roster
-            for _, e in ipairs(ns.roster) do
-                if e.name == target or ns.FirstName(e.name) == target then target = e.name break end
-            end
             ns.handCast[target] = GetTime()
             ns.ForgetMember(target)
             ns.InvalidateScan(ns.UnitForName(target))
@@ -549,36 +555,31 @@ watcher:SetScript("OnEvent", function(_, event, unit, a2, a3, a4)
         -- you just cast it, so you know it
         local mine = ns.caps[ns.Me()]
         if mine and not mine[bkey] then mine[bkey] = true; ns.BroadcastCaps() end
-        local target = sentTarget[spellID]
-        sentTarget[spellID] = nil
-        if not target and flyCast and GetTime() - flyCast.t < 2 then target = flyCast.name end
+        -- A greater cast only proves the primary target. Other recipients must be observed.
+        local te = recipient
+        if not sent and flyCast and GetTime() - flyCast.t < 2 then te = Recipient(flyCast.name) end
         flyCast = nil
-        local te
-        if target then
-            for _, e in ipairs(ns.roster) do
-                if e.name == target or ns.FirstName(e.name) == target then te = e break end
-            end
-        end
-        if te then
-            local list = (name == ns.BY_KEY[bkey].greater and ns.byClass[te.class]) or { te }
-            local exp = GetTime() + 3600
-            for _, e in ipairs(list) do
-                ns.auraMemory[e.name .. "|" .. bkey] = exp
-                ns.handCast[e.name] = nil
-                MarkCast(e.name, bkey)
-            end
-            ns.dirty = true
+        if te and ns.Eligible(te) then
+            ns.auraMemory[te.name .. "|" .. bkey] = GetTime() + 3600
+            ns.handCast[te.name] = nil
+            MarkCast(te.name, bkey)
+            ns.InvalidateScan(te.unit)
         end
     end
 
-    -- Any Oath of Light you cast restarts its timer, even in combat when the aura itself
-    -- may be hidden from addons.
     if name == ns.OATH.name then
-        local target = ns.oath[ns.Me()]
-        if target then
+        -- Only one Oath can be ours. Never transfer the timer to an intended target.
+        for k in pairs(ns.auraMemory) do
+            if k:sub(-5) == "|OATH" then ns.auraMemory[k] = nil end
+        end
+        if recipient then
+            local target = recipient.name
             ns.auraMemory[target .. "|OATH"] = GetTime() + ns.OATH.duration
             MarkCast(target, "OATH")
-            ns.dirty = true
+            if target ~= ns.oath[ns.Me()] then
+                ns.db.oathAutoPick = nil
+                ns.SetOath(ns.Me(), target, true)
+            end
         end
     end
 
@@ -587,11 +588,7 @@ watcher:SetScript("OnEvent", function(_, event, unit, a2, a3, a4)
     local job = pending.job
     if name ~= job.spell then return end
     pending = nil
-    if job.greater and job.class and ns.byClass[job.class] then
-        for _, e in ipairs(ns.byClass[job.class]) do MarkCast(e.name, job.key) end
-    else
-        MarkCast(job.name, job.key)
-    end
+    if not bkey and name ~= ns.OATH.name then MarkCast(job.name, job.key) end
     if C_Timer and C_Timer.After then
         C_Timer.After(0.3, function() ns.dirty = true; ns.QueueSmart() end)
     end
@@ -603,3 +600,4 @@ _G["BINDING_NAME_CLICK PallyPulseSmartButton:LeftButton"] = "Smart Buff"
 _G["BINDING_NAME_CLICK PallyPulseOathTarget:LeftButton"] = "Oath of Light (Mouseover)"
 BINDING_NAME_PALLYPULSE_TOGGLE = "Toggle Window"
 function PallyPulse_ToggleWindow() if ns.ToggleWindow then ns.ToggleWindow() end end
+

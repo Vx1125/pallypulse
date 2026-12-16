@@ -245,17 +245,25 @@ local function BuildTitle()
     local tb = CreateFrame("Frame", nil, win)
     tb:SetPoint("TOPLEFT", 4, -2); tb:SetPoint("TOPRIGHT", -4, -2); tb:SetHeight(TITLE_H - 4)
     local title = W.Heading(tb, 14)
-    title:SetPoint("LEFT", PAD - 4, 0); title:SetText("PallyPulse")
+    local crest = tb:CreateTexture(nil, "ARTWORK")
+    crest:SetSize(21, 21); crest:SetPoint("LEFT", 5, 0)
+    crest:SetTexture(ns.OATH.icon)
+    crest:SetTexCoord(0.06, 0.94, 0.06, 0.94)
+    title:SetPoint("LEFT", crest, "RIGHT", 6, 0); title:SetText("PallyPulse")
     win.sub = W.Text(tb, 11, S.dim)
     win.sub:SetPoint("LEFT", title, "RIGHT", 8, -1)
-    local close = W.CloseButton(tb, function() win:Hide() end)
+    local ok, close = pcall(CreateFrame, "Button", nil, tb, "UIPanelCloseButton")
+    if ok then
+        close:SetSize(26, 26)
+        close:SetScript("OnClick", function() win:Hide() end)
+    else close = W.CloseButton(tb, function() win:Hide() end) end
     close:SetPoint("RIGHT", 0, 0)
     win.testBtn = W.Button(tb, "Test mode", 80, 18, function() if ns.TogglePreview then ns.TogglePreview() end end)
     win.testBtn:SetPoint("RIGHT", close, "LEFT", -6, 0)
     win.testBtn.keepColor = true
     W.Tip(win.testBtn, function(t)
         t:AddLine("Test mode", 1, 1, 1)
-        t:AddLine("Fake 13-player raid with two fake paladins. Edit anything; nothing is cast or sent.", 0.7, 0.7, 0.7, true)
+        t:AddLine("Temporary raid assignments. Smart Buff and group sync pause during the preview.", 0.7, 0.7, 0.7, true)
     end)
     W.MakeDraggable(win, tb, "win", false)
 
@@ -390,6 +398,9 @@ local function BuildBlessings(P)
                 if v and v.ver then GameTooltip:AddLine("Version " .. v.ver, unpack(S.dim)) end
             else
                 GameTooltip:AddLine("Not heard from", unpack(S.other))
+                if ns.inferred[pal] and next(ns.inferred[pal]) then
+                    GameTooltip:AddLine("Assignments inferred from observed blessings", unpack(S.warn))
+                end
                 GameTooltip:AddLine("No PallyPulse or PallyPower: assignments can't sync.", 0.8, 0.8, 0.8, true)
             end
             GameTooltip:Show()
@@ -523,7 +534,9 @@ local function BuildBlessings(P)
     sb:SetHeight(16); sb:SetPoint("BOTTOMLEFT", PAD, 38)
     P.status = W.Text(sb, 11, S.dim)
     P.status:SetPoint("LEFT")
-    sb:SetScript("OnClick", function()
+    sb:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    sb:SetScript("OnClick", function(_, button)
+        if button == "RightButton" then ns.RepairConflicts() return end
         if P.conflicts and #P.conflicts > 0 then P.flashUntil = GetTime() + 2; ns.RefreshWindow() end
     end)
     sb:SetScript("OnEnter", function(self)
@@ -543,7 +556,7 @@ local function BuildBlessings(P)
         end
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("Several paladins give the same blessing, so the class is missing another.", 0.8, 0.8, 0.8, true)
-        GameTooltip:AddLine("Click: show the cells", 0.6, 0.6, 0.6)
+        GameTooltip:AddLine("Click to highlight • Right-click to fix unlocked duplicates", 1, 0.82, 0, true)
         GameTooltip:Show()
     end)
     sb:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -577,7 +590,11 @@ local function BuildBlessings(P)
     cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
     P.coverBtn = cb
 
-    local auto = W.Button(P, "Auto-assign", 96, 22, function() ns.AutoAssign() end)
+    local ok, auto = pcall(CreateFrame, "Button", nil, P, "UIPanelButtonTemplate")
+    if ok then
+        auto:SetSize(96, 22); auto:SetText("Auto-assign")
+        auto:SetScript("OnClick", function() ns.AutoAssign() end)
+    else auto = W.Button(P, "Auto-assign", 96, 22, function() ns.AutoAssign() end) end
     auto:SetPoint("BOTTOMLEFT", PAD - 2, 10)
     local presets = W.Button(P, "Presets", 72, 22, function(self) ns.TogglePresetMenu(self) end)
     presets:SetPoint("LEFT", auto, "RIGHT", 2, 0)
@@ -623,7 +640,7 @@ local function RefreshBlessings(P)
         h.icon:SetAlpha(n == 0 and 0.35 or 1)
         h.req:SetShown(n > 0 and #ClassRequests(h.class) > 0)
     end
-    local pname, same = ns.ActivePreset and ns.ActivePreset()
+    local pname, same = ns.ActivePreset()
     if pname then
         P.preset:SetText(same and pname or (pname .. " (changed)"))
         P.preset:SetTextColor(unpack(same and S.gold or S.dim))
@@ -889,6 +906,7 @@ local function RefreshPlayers(P)
     -- same counts as the Ready Check
     P.summary:SetText(("%d players  ·  %s%d|r Buffed  ·  %s%d|r Missing  ·  %s%d|r Unavailable"):format(
         #items, W.Hex(unpack(S.good)), nOk, W.Hex(unpack(nNeed > 0 and S.bad or S.dim)), nNeed, W.Hex(unpack(S.off)), nOff))
+    if InCombatLockdown() then P.summary:SetText("Combat   •   Estimated timers only. Coverage updates after combat.") end
     for _, h in ipairs(P.heads) do
         if h.sort then
             local on = (h.sort == sortBy) or (h.sort == "name" and sortBy == "class")
@@ -934,6 +952,9 @@ local function RefreshPlayers(P)
         -- Your Status: your blessing on them
         if not rd.here then
             r.stat:SetText((e.dead or ns.SafeUnit(UnitIsDeadOrGhost, e.unit, false)) and "Dead" or "Offline"); r.stat:SetTextColor(unpack(S.off))
+        elseif key and rd.state == "unknown" then
+            r.stat:SetText(rd.left[key] and ("~" .. W.FormatTime(rd.left[key])) or "Unknown")
+            r.stat:SetTextColor(unpack(S.warn))
         elseif key then
             local left = rd.left[key]
             local far = e.name ~= me and ns.InRange(ns.BY_KEY[key].single, e.unit) == false
@@ -947,6 +968,8 @@ local function RefreshPlayers(P)
         end
         -- Raid Status: every paladin's blessings
         if not rd.here then r.raid:SetText("-"); r.raid:SetTextColor(unpack(S.off))
+        elseif rd.state == "unknown" then
+            r.raid:SetText("Unverified"); r.raid:SetTextColor(unpack(S.warn))
         elseif rd.state == "need" then
             r.raid:SetText("Incomplete"); r.raid:SetTextColor(unpack(rd.others and S.other or S.bad))
         else
@@ -1047,6 +1070,14 @@ end
 -- ---------------------------------------------------------------------------
 local function Build()
     win = W.Panel(UIParent, WIDTH, 200, "PallyPulseWindow")
+    -- The inset surrounds the existing grid without changing its hit targets.
+    if win.SetBackdrop then
+        win:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14,
+            insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+        win:SetBackdropColor(1, 1, 1, 1)
+        win:SetBackdropBorderColor(0.88, 0.74, 0.49, 1)
+    end
     win:SetFrameStrata("DIALOG")
     win:SetToplevel(true)
     win:Hide()
@@ -1084,6 +1115,15 @@ end
 function ns.RefreshWindow()
     if not win or not win:IsShown() then return end
     local grp = IsInRaid() and "Raid" or (IsInGroup() and "Party" or "Solo")
+    if not InCombatLockdown() and #ns.paladins > 0 then
+        local tanks, covered, known = ns.FindTanks(), {}, 0
+        for _, pal in ipairs(ns.paladins) do
+            if ns.oath[pal] then covered[ns.oath[pal]] = true end
+        end
+        for _, tank in ipairs(tanks) do if covered[tank] then known = known + 1 end end
+        if #tanks > 0 then grp = grp .. ("  •  Oath targets %d/%d"):format(known, #tanks) end
+    end
+    if ns.syncIncomplete then grp = "Sync incomplete" end
     if ns.preview then grp = W.Hex(unpack(S.warn)) .. "Test mode|r" end
     win.sub:SetText(("%s  |  %d paladin%s"):format(grp, #ns.paladins, #ns.paladins == 1 and "" or "s"))
     if win.testBtn then
@@ -1101,9 +1141,15 @@ function ns.RefreshWindow()
     win:SetHeight(math.max(h, 180))
 end
 
+local refreshPending
 function ns.OnAssignmentsChanged()
     ns.dirty = true
-    ns.RefreshWindow()
+    if refreshPending or not win or not win:IsShown() then return end
+    refreshPending = true
+    C_Timer.After(0.12, function()
+        refreshPending = nil
+        ns.RefreshWindow()
+    end)
 end
 
 function ns.ToggleWindow()
@@ -1117,7 +1163,33 @@ function ns.ToggleSettings()
     ShowTab("options")
 end
 
-function ns.BuildWindow() Build() end
+-- A spellbook entry beside the book, independent of protected spell buttons.
+local bookButton
+local function AttachToBook()
+    if bookButton or InCombatLockdown() or not SpellBookFrame then return end
+    local ok, b = pcall(CreateFrame, "Button", "PallyPulseBookButton", SpellBookFrame, "UIPanelButtonTemplate")
+    if not ok then return end
+    bookButton = b
+    b:SetSize(116, 24)
+    b:SetPoint("TOPLEFT", SpellBookFrame, "BOTTOMLEFT", 24, -3)
+    b:SetText("|T" .. ns.OATH.icon .. ":16|t PallyPulse")
+    b:SetScript("OnClick", function() ns.ToggleWindow() end)
+    W.Tip(b, function(t) t:AddLine("Blessings, auras and Oath of Light", 1, 0.82, 0) end)
+end
+function ns.BuildWindow()
+    Build()
+    if select(2, UnitClass("player")) ~= "PALADIN" then return end
+    AttachToBook()
+    if not bookButton then
+        local loader = CreateFrame("Frame")
+        loader:RegisterEvent("ADDON_LOADED")
+        loader:RegisterEvent("PLAYER_REGEN_ENABLED")
+        loader:SetScript("OnEvent", function(self)
+            AttachToBook()
+            if bookButton then self:UnregisterAllEvents() end
+        end)
+    end
+end
 
 function ns.HideMenus()
     if picker then picker:Hide() end
@@ -1172,3 +1244,4 @@ wf:SetScript("OnEvent", function(self)
         if not InCombatLockdown() then ShowWelcome() end
     end)
 end)
+

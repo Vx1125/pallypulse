@@ -107,6 +107,7 @@ local function ScanAura(unit, name, filter)
 end
 
 function ns.FindAura(unit, name, filter)
+    if InCombatLockdown() then return nil end
     local r = ScanAura(unit, name, filter)
     if r then return r end
     -- On yourself the client may not flag your own paladin aura as "cast by player", so the
@@ -128,6 +129,7 @@ end
 
 -- /pulse auras: what the client says is on you, to track down aura-detection problems.
 function ns.DebugAuras()
+    if InCombatLockdown() then return end
     local me = ns.Me()
     local key = ns.AuraFor(me)
     local a = key and ns.AURA_BY_KEY[key]
@@ -233,6 +235,7 @@ end
 
 -- Should you have Righteous Fury up, and is it? (only while you're marked as tank)
 function ns.RFStatus()
+    if InCombatLockdown() then return false end
     if not ns.db.rfReminder then return false end
     local me = ns.Me()
     local tank = false
@@ -241,3 +244,4 @@ function ns.RFStatus()
     local on = ns.FindAura("player", ns.RF.name, "HELPFUL|PLAYER") ~= nil
     return true, on
 end
+
