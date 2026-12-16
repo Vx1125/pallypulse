@@ -318,4 +318,15 @@ do
     owner=nil
     combat=false
 end
+-- Blizzard's restricted environment rejects any snippet containing the word "function",
+-- even inside a comment.
+do
+    local src=io.open("Smart.lua"):read("*a")
+    local bad
+    for body in src:gmatch("%[(=*)%[(.-)%]%1%]") do end
+    for eq, body in src:gmatch("%[(=*)%[(.-)%]%1%]") do
+        if #eq>0 and body:find("function") then bad=true end
+    end
+    check(not bad,"secure snippets never contain the word function")
+end
 print(count.." checks passed")

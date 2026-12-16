@@ -337,7 +337,7 @@ local SNIPPET = [=[
             end
             if match then s = self:GetAttribute("rb-s" .. k) break end
         end
-        -- No identity function in protected code: fall back to the class's single blessing,
+        -- Protected code cannot identify the target: fall back to the class's single blessing,
         -- or the one blessing you give everyone (the 1.4.7 behaviour).
         if not s and not exact then
             if UnitClass then
