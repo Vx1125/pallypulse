@@ -1,5 +1,18 @@
 # PallyPulse
 
+## 1.5.0
+- Oath swap key: moves your Oath between tanks in combat; the timer and assignment follow.
+- Focus bar (one Smart Buff button with the next target) is now the default.
+- Blizzard style is the default; Modern and Minimal in Options > Appearance.
+- In combat, timers show as estimated (~) or unknown (?) instead of guessing.
+- Group sync is paced so large raids don't drop messages.
+- Bar fades after All buffed (Options > Appearance).
+- Test mode never touches your saved settings.
+- Raid frame icons: never take clicks on other addons' frames; left side option.
+- Raid profiles saved by name; fix unlocked duplicate assignments.
+- Key bindings take over keys already in use.
+- Spellbook button.
+
 ## 1.4.7
 - No more hitches while a raid zones in: group sync only when paladins change, replies batched, raid frame search waits for the roster to settle.
 - Options > Appearance: show the bar solo, in a party, in a raid.

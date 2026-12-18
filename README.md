@@ -22,7 +22,7 @@ group frames. Non-English clients: spells are matched by ID; the interface text 
 ## Quick start
 
 1. `/pulse` opens the window.
-2. Options > General: bind **Smart Buff**.
+2. Options > General: bind **Smart Buff** (and **Oath swap** if you move Oath between tanks).
 3. Blessings tab: **Auto-assign**, or load a preset.
 4. Press Smart Buff until everything is up. Each press casts one spell.
 
