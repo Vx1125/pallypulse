@@ -25,17 +25,27 @@ local function MarkCast(name, key)
 end
 
 -- true / false, or nil when the client can't tell (treated as "maybe in range").
+-- Asked for every player several times per refresh; each answer is kept for half a second.
+local rangeCache, rangeAt = {}, 0
+local NIL = {}
+local function RangeLive(spell, unit)
+    if C_Spell and C_Spell.IsSpellInRange then return C_Spell.IsSpellInRange(spell, unit) end
+    if IsSpellInRange then
+        local v = IsSpellInRange(spell, unit)
+        if v == 1 then return true elseif v == 0 then return false end
+    end
+end
 function ns.InRange(spell, unit)
-    local r
-    local ok = pcall(function()
-        if C_Spell and C_Spell.IsSpellInRange then
-            r = C_Spell.IsSpellInRange(spell, unit)
-        elseif IsSpellInRange then
-            local v = IsSpellInRange(spell, unit)
-            if v == 1 then r = true elseif v == 0 then r = false end
-        end
-    end)
-    if not ok or not ns.Readable(r) then return nil end
+    if not spell or not unit then return nil end
+    local now = GetTime()
+    if now - rangeAt > 0.5 then wipe(rangeCache); rangeAt = now end
+    local bySpell = rangeCache[spell]
+    if not bySpell then bySpell = {}; rangeCache[spell] = bySpell end
+    local c = bySpell[unit]
+    if c ~= nil then if c == NIL then return nil end return c end
+    local ok, r = pcall(RangeLive, spell, unit)
+    if not ok or not ns.Readable(r) then r = nil end
+    bySpell[unit] = (r == nil) and NIL or r
     return r
 end
 
@@ -722,6 +732,7 @@ watcher:SetScript("OnEvent", function(_, event, unit, a2, a3, a4)
             end
             ns.auraMemory[target .. "|OATH"] = GetTime() + ns.OATH.duration
             MarkCast(target, "OATH")
+            if ns.InvalidateOath then ns.InvalidateOath() end
         end
     end
 

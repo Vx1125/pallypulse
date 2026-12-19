@@ -501,11 +501,11 @@ function ns.GuessRole(e)
     local u = e.unit
     for _, t in ipairs(ns.FindTanks()) do if t == e.name then return "TANK", "tank marker / role" end end
     local role
-    pcall(function() role = UnitGroupRolesAssigned and UnitGroupRolesAssigned(u) end)
+    if UnitGroupRolesAssigned then local ok, r = pcall(UnitGroupRolesAssigned, u); if ok then role = r end end
     if not ns.Readable(role) then role = nil end
     if role == "HEALER" then return "HEALER", "group role" end
-    local ptype
-    pcall(function() ptype = UnitPowerType(u) end)
+    local okp, ptype = pcall(UnitPowerType, u)
+    if not okp then ptype = nil end
     if not ns.Readable(ptype) then ptype = nil end
     -- Oath of Light is a Holy talent: a paladin who has it is Holy
     if e.class == "PALADIN" and ns.oathCap and ns.oathCap[e.name] then return "HEALER", "spec", "Holy" end

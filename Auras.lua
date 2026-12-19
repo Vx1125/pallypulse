@@ -83,6 +83,7 @@ end
 -- ---------------------------------------------------------------------------
 -- Is a buff of yours on a unit? Returns expiration (0 = no duration) or nil.
 -- ---------------------------------------------------------------------------
+local function NameExp(d) return d.name, d.expirationTime end
 local function ScanAura(unit, name, filter)
     local modern = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
     for i = 1, 40 do
@@ -90,7 +91,10 @@ local function ScanAura(unit, name, filter)
         if modern then
             local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filter)
             if ok and not d then fin = true
-            elseif ok then pcall(function() n, e = d.name, d.expirationTime end) end
+            elseif ok then
+                local ok2, nn, ee = pcall(NameExp, d)
+                if ok2 then n, e = nn, ee end
+            end
         else
             local fn = (filter and filter:find("HARMFUL")) and UnitDebuff or UnitBuff
             local f2 = filter and filter:find("PLAYER") and "PLAYER" or nil

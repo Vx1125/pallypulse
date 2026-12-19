@@ -358,6 +358,7 @@ end
 -- scan can come back empty while the Oath is up. Then: any Oath of Light on them counts
 -- (each holy paladin keeps theirs on a different tank), and if the auras can't be read at
 -- all, the Oath is treated as still up rather than shown as missing.
+local function NameExp(d) return d.name, d.expirationTime end
 local function ScanOath(unit, filter)
     local modern = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
     local unsure = false
@@ -367,7 +368,10 @@ local function ScanOath(unit, filter)
             local d
             ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filter)
             if ok and not d then fin = true
-            elseif ok then pcall(function() name, e = d.name, d.expirationTime end) end
+            elseif ok then
+                local ok2, nn, ee = pcall(NameExp, d)
+                if ok2 then name, e = nn, ee end
+            end
         else
             local n, x, ee
             ok, n, x, x, x, x, ee = pcall(UnitBuff, unit, i, filter:find("PLAYER") and "PLAYER" or nil)
@@ -383,7 +387,26 @@ local function ScanOath(unit, filter)
     return false, nil, unsure
 end
 
+-- The bar, Smart Buff and the raid frame icons all ask several times per refresh: the answer
+-- is kept for half a second out of combat (cleared when the Oath target's auras change).
+local oathCache, oathAt, oathFor = nil, -100, nil
+local OathStatusLive
 function ns.OathStatus()
+    local now = GetTime()
+    if not InCombatLockdown() and oathCache and now - oathAt < 0.5 and oathFor == ns.oath[Me()] then
+        local u, exp, conf = oathCache[1], oathCache[2], oathCache[3]
+        return u, exp and (exp == math.huge and exp or exp - now), conf
+    end
+    local u, left, conf = OathStatusLive()
+    if not InCombatLockdown() then
+        oathCache = oathCache or {}
+        oathCache[1], oathCache[2], oathCache[3] = u, left and (left == math.huge and left or now + left), conf
+        oathAt, oathFor = now, ns.oath[Me()]
+    end
+    return u, left, conf
+end
+function ns.InvalidateOath() oathCache = nil end
+OathStatusLive = function()
     local target = ns.oath[Me()]
     if not target then return nil, nil end
     local unit = UnitForName(target)
@@ -961,10 +984,16 @@ function ns.BeginScan(force)
     local now = GetTime()
     if force or now - lastFullScan > 5 then
         wipe(scanCache); wipe(handCache)
+        if ns.InvalidateOath then ns.InvalidateOath() end
         lastFullScan = now
     end
 end
-function ns.InvalidateScan(unit) if unit then scanCache[unit] = nil; handCache[unit] = nil end end
+function ns.InvalidateScan(unit)
+    if unit then
+        scanCache[unit] = nil; handCache[unit] = nil
+        if ns.InvalidateOath then ns.InvalidateOath() end
+    end
+end
 
 -- Field reads on aura data can raise for "secret" auras; these run inside pcall without
 -- building a closure for every aura slot (that garbage added up to megabytes in a raid).
@@ -1098,13 +1127,20 @@ function ns.ForgetMember(name)
     end
 end
 
+-- Forgetting walks every remembered aura, so it runs once per death, not on every check
+-- (dead players were re-forgotten many times a second in a raid).
+local forgotten = {}
 function ns.Eligible(e)
     local u = e.unit
     if SafeUnit(UnitIsDeadOrGhost, u, false) then
-        ns.ForgetMember(e.name)
-        ns.auraMemory[e.name .. "|OATH"] = nil
+        if not forgotten[e.name] then
+            forgotten[e.name] = true
+            ns.ForgetMember(e.name)
+            ns.auraMemory[e.name .. "|OATH"] = nil
+        end
         return false
     end
+    forgotten[e.name] = nil
     return SafeUnit(UnitExists, u, false) and SafeUnit(UnitIsConnected, u, true)
 end
 
@@ -1176,12 +1212,13 @@ end
 -- Is the spell castable apart from mana? A Greater Blessing with no Symbol of Kings in your
 -- bags reports "not usable" without "not enough mana", which is how we spot missing reagents.
 -- Returns true when the client can't tell, so nothing is blocked by mistake.
+local function SpellUsable(spell)
+    if C_Spell and C_Spell.IsSpellUsable then return C_Spell.IsSpellUsable(spell) end
+    if IsUsableSpell then return IsUsableSpell(spell) end
+    return true, false
+end
 local function NotBlockedByReagent(spell)
-    local ok, usable, noMana = pcall(function()
-        if C_Spell and C_Spell.IsSpellUsable then return C_Spell.IsSpellUsable(spell) end
-        if IsUsableSpell then return IsUsableSpell(spell) end
-        return true, false
-    end)
+    local ok, usable, noMana = pcall(SpellUsable, spell)
     if not ok or not Readable(usable) or not Readable(noMana) then return true end
     return usable or noMana
 end

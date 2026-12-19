@@ -658,8 +658,8 @@ local RANGE_COLOR = { [3] = S.good, [2] = S.warn, [1] = S.bad }
 function RangeLevel(e, spell)
     if e.name == ns.Me() then return 3 end
     if spell and ns.InRange(spell, e.unit) == true then return 3 end
-    local inr
-    pcall(function() inr = UnitInRange(e.unit) end)
+    local okr, inr = pcall(UnitInRange, e.unit)
+    if not okr then inr = nil end
     if ns.Readable(inr) and inr then return 2 end
     if ns.SafeUnit(UnitIsVisible, e.unit, false) then return 1 end
     return 0
