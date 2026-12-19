@@ -318,9 +318,9 @@ function ns.BuildOptions(P, top)
     Add(W.Check(current, "Show blessing icons", function() return ns.db.frameIcons end,
         function(v) ns.db.frameIcons = v; if ns.RefreshFrameIcons then ns.RefreshFrameIcons() end end,
         "Your blessing on each party and raid frame, with time left."))
-    local fc = W.Check(current, "Click to bless on Blizzard frames", function() return ns.db.frameIconClick == true end,
+    local fc = W.Check(current, "Click icon to bless", function() return ns.db.frameIconClick ~= false end,
         function(v) ns.db.frameIconClick = v; if ns.RefreshFrameIcons then ns.RefreshFrameIcons() end end,
-        "Off for click healing. Other addons' frames never take clicks.")
+        "Works in combat. Only the icon takes the click.")
     Add(fc)
     local left = W.Check(current, "Icons on the left", function() return ns.db.iconsLeft end,
         function(v) ns.db.iconsLeft = v; ns.RefreshFrameIcons() end,

@@ -223,7 +223,9 @@ end
 local function SetClick(o, f, unit, spell)
     if InCombatLockdown() then return end
     local b = o.click
-    if not stock[f] or ns.db.frameIconClick ~= true or ns.preview or not unit or not spell then
+    -- Any frame, Blizzard's or another addon's: only the icon takes the click, so click
+    -- healing on the rest of the frame is untouched (the 1.4.7 behaviour).
+    if ns.db.frameIconClick == false or ns.preview or not unit or not spell then
         if b and b.on then b:SetAttribute("type1", nil); b:EnableMouse(false); b.on = false end
         return
     end
@@ -366,7 +368,7 @@ local function UpdateFrame(f)
         slots[#slots + 1] = o.bless
         if not InCombatLockdown() then
             local single
-            if stock[f] and ns.db.frameIconClick and not e.fake then
+            if ns.db.frameIconClick ~= false and not e.fake then
                 single = select(2, ns.CastNames(key, e.class))
             end
             SetClick(o, f, unit, single)

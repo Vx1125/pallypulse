@@ -67,11 +67,14 @@ return function(ns, check)
     ns.RefreshFrameIcons()
     local function passive(f)
         local o=f.children[1]
-        return #f.children==1 and o and o.mouse==false and o.bless and not o.bless.hidden
-            and f:GetAttribute("type1")=="heal"
+        -- the frame keeps its own click binding; the only clickable addition is the icon button
+        local b=f.children[2]
+        return o and o.mouse==false and o.bless and not o.bless.hidden
+            and f:GetAttribute("type1")=="heal" and #f.children<=2 and (not b or b.attrs.unit1)
     end
-    check(passive(party) and passive(raid) and passive(flat) and passive(ERFPartySelfButton),"EllesmereUI header and self layouts pass clicks through")
+    check(passive(party) and passive(raid) and passive(flat) and passive(ERFPartySelfButton),"EllesmereUI frames keep their own clicks; only the icon casts")
     for i=2,6 do check(passive(chain[i]),chain[i].name.." keeps its click binding") end
+    check(chain[2].children[2] and chain[2].children[2].mouse,"addon frames get a clickable blessing icon")
     check(#chain[7].children==0 and #chain[8].children==0,"skip previews and party targets")
     check(not ns.IsGroupUnit("raid1pet") and not ns.IsGroupUnit("raid2target"),"exclude non-player raid tokens")
     local stock=CompactPartyFrameMember1
