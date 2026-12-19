@@ -1,5 +1,10 @@
 # PallyPulse
 
+## 1.5.1
+- Much less work in 40-man raids: no more hitches from the bar, raid frame icons or memory use.
+- Ready check no longer freezes the game while answers come in.
+- Raid frame search spread out over time instead of one long pause.
+
 ## 1.5.0
 - Oath swap key: moves your Oath between tanks in combat; the timer and assignment follow.
 - Focus bar (one Smart Buff button with the next target) is now the default.
