@@ -68,7 +68,7 @@ local function Wrap(name)
         return a, b, c, d
     end
 end
-for _, name in ipairs({ "RefreshBar", "RefreshFrameIcons", "RefreshWindow", "RefreshReadyCheck", "QueueSmart", "ScanRoster" }) do
+for _, name in ipairs({ "RefreshBar", "RefreshFrameIcons", "RefreshWindow", "RefreshReadyCheck", "QueueSmart", "ScanRoster", "Candidates", "InferRows", "ArmCombatQueue" }) do
     Wrap(name)
 end
 

@@ -48,17 +48,27 @@ local closeAt
 local lastStatus = {}     -- [name] = ready status, kept after the check ends
 local checking = false    -- a ready check is running; after it ends the statuses are frozen
 
--- every buff name on a unit (with its icon)
+-- every buff name on a unit (with its icon). Cached until the unit's auras change (UNIT_AURA)
+-- or 5 s pass: a ready check reads 40 players and used to re-read all of them for every answer.
+local buffCache, buffAt = {}, 0
+local function AuraNameIcon(d) return d.name, d.icon end
+local EMPTY = {}
 local function BuffsOn(unit)
-    if InCombatLockdown() then return {} end
+    if InCombatLockdown() then return EMPTY end
+    if GetTime() - buffAt > 5 then wipe(buffCache); buffAt = GetTime() end
+    if buffCache[unit] then return buffCache[unit] end
     local have = {}
+    buffCache[unit] = have
     local modern = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
     for i = 1, 40 do
         local n, ic, fin = nil, nil, false
         if modern then
             local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HELPFUL")
             if ok and not d then fin = true
-            elseif ok then pcall(function() n, ic = d.name, d.icon end) end
+            elseif ok then
+                local ok2, nn, ii = pcall(AuraNameIcon, d)
+                if ok2 then n, ic = nn, ii end
+            end
         else
             local ok, nn, ii = pcall(UnitBuff, unit, i)
             if ok and not nn then fin = true elseif ok then n, ic = nn, ii end
@@ -322,11 +332,15 @@ local function Build()
         win.lines[i] = l
     end
 
-    local elapsed = 0
+    local elapsed, sinceFull = 0, 0
     win:SetScript("OnUpdate", function(self, dt)
-        elapsed = elapsed + dt
-        if elapsed < 1 then return end      -- answers also refresh on READY_CHECK_CONFIRM
+        elapsed, sinceFull = elapsed + dt, sinceFull + dt
+        -- Answers and aura changes only mark the window; it redraws at most every 0.5 s
+        -- (40 answers arrive within a second or two of a ready check).
+        if elapsed < 0.5 then return end
         elapsed = 0
+        if not ns.rcDirty and sinceFull < 5 then return end
+        sinceFull = 0
         if closeAt and GetTime() >= closeAt and not self:IsMouseOver() then
             closeAt = nil; self:Hide(); return
         end
@@ -465,6 +479,7 @@ end
 function ns.RefreshReadyCheck()
     if InCombatLockdown() then return end
     if not win or not win:IsShown() then return end
+    ns.rcDirty = false
     local list = SortedRoster()
     local me = ns.Me()
     local sum = ns.ReadinessSummary()
@@ -751,9 +766,25 @@ ev:RegisterEvent("READY_CHECK_CONFIRM")
 ev:RegisterEvent("READY_CHECK_FINISHED")
 ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+ev:RegisterEvent("UNIT_AURA")
+ev:RegisterEvent("GROUP_ROSTER_UPDATE")
+ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 local reopen = false       -- it was open when combat started: bring it back afterwards
-ev:SetScript("OnEvent", function(_, event)
+ev:SetScript("OnEvent", function(_, event, unit)
     if not ns.db then return end
+    if event == "UNIT_AURA" then
+        if buffCache[unit] then buffCache[unit] = nil; if win and win:IsShown() then ns.rcDirty = true end end
+        return
+    elseif event == "GROUP_ROSTER_UPDATE" then
+        wipe(buffCache); ns.rcDirty = true
+        return
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        -- Build the window ahead of time, so the first ready check doesn't create 40 rows of
+        -- frames at the moment it opens.
+        ev:UnregisterEvent("PLAYER_ENTERING_WORLD")
+        C_Timer.After(8, function() if not win and not InCombatLockdown() then pcall(Build) end end)
+        return
+    end
     if event == "READY_CHECK" then
         wipe(lastStatus)
         checking = true
@@ -762,7 +793,7 @@ ev:SetScript("OnEvent", function(_, event)
             if ns.db.readyCheckSound and win and (win.mineMissing or 0) > 0 and ns.Alert then ns.Alert() end
         end
     elseif event == "READY_CHECK_CONFIRM" then
-        ns.RefreshReadyCheck()
+        ns.rcDirty = true
     elseif event == "READY_CHECK_FINISHED" then
         ns.RefreshReadyCheck()     -- last live read, then frozen
         checking = false

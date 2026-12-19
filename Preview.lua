@@ -225,7 +225,7 @@ function ns.SetPreview(on)
     if ns.ApplyBarVisibility then ns.ApplyBarVisibility() end
     ns.ScanRoster()
     if ns.preview then ns.AutoOverrides() else ns.RequestSync() end
-    ns.BeginScan()
+    ns.BeginScan(true)
     ns.QueueSmart()
     if ns.RefreshBar then ns.RefreshBar() end
     ns.dirty = true

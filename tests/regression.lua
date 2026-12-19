@@ -329,4 +329,17 @@ do
     end
     check(not bad,"secure snippets never contain the word function")
 end
+-- Raid performance: aura scans survive refreshes until UNIT_AURA or a forced rescan
+do
+    combat=false
+    ns.BeginScan(true)
+    local a=ns.ScanBlessings("party1")
+    ns.BeginScan()
+    check(ns.ScanBlessings("party1")==a,"bar refresh reuses cached scans")
+    ns.InvalidateScan("party1")
+    check(ns.ScanBlessings("party1")~=a,"UNIT_AURA invalidates one unit")
+    local b=ns.ScanBlessings("party1")
+    ns.BeginScan(true)
+    check(ns.ScanBlessings("party1")~=b,"forced rescan clears the cache")
+end
 print(count.." checks passed")

@@ -59,20 +59,59 @@ local function GroupButton(f)
     for _, pat in ipairs(GROUP_NAMES) do if name:find(pat) then return true end end
     return false
 end
-local function ScanThirdParty(known)
-    wipe(thirdParty)
-    if not EnumerateFrames then return end
-    pcall(function()
-        local f = EnumerateFrames()
-        while f do
-            if not known[f] then
-                local ok, match = pcall(GroupButton, f)
-                if ok and match then thirdParty[#thirdParty + 1] = f end
-            end
-            f = EnumerateFrames(f)
+-- Walking every frame took 250 ms in one go with many addons loaded (a visible freeze), so
+-- the walk is spread over several frames: about 2 ms of work per rendered frame.
+local walk, walkFound, walkKnown
+local function WalkStep()
+    if not walk then return end
+    local t0 = debugprofilestop and debugprofilestop()
+    local f = walk.f
+    local n = 0
+    while f do
+        if not walkKnown[f] then
+            local ok, match = pcall(GroupButton, f)
+            if ok and match then walkFound[#walkFound + 1] = f end
         end
-    end)
+        local ok, nxt = pcall(EnumerateFrames, f)
+        f = ok and nxt or nil
+        n = n + 1
+        if n % 200 == 0 and (not t0 or debugprofilestop() - t0 > 2) then break end
+    end
+    walk.f = f
+    if not f then
+        wipe(thirdParty)
+        for i, x in ipairs(walkFound) do thirdParty[i] = x end
+        walk, walkFound, walkKnown = nil, nil, nil
+        lastListBuild = -100                 -- pick up what the walk found
+    end
+end
+-- Finish a running walk at once (tests, /pulse debug frames).
+function ns.FlushFrameWalk() while walk do WalkStep() end end
+local function ScanThirdParty(known)
     lastThirdScan = GetTime()
+    if not EnumerateFrames or walk or InCombatLockdown() then return end
+    local ok, first = pcall(EnumerateFrames)
+    if not ok or not first then return end
+    walk, walkFound, walkKnown = { f = first }, {}, {}
+    for f in pairs(known) do walkKnown[f] = true end
+end
+
+-- No need to walk at all when the frames we already know show every group member.
+local function Covered(known)
+    local seen, n = {}, 0
+    for f in pairs(known) do
+        if f.IsVisible and f:IsVisible() then
+            local u = f.displayedUnit or f.unit
+            if not u and f.GetAttribute then
+                local ok, v = pcall(f.GetAttribute, f, "unit"); if ok then u = v end
+            end
+            if ns.Readable(u) and type(u) == "string" and ns.IsGroupUnit(u) then
+                local ok, name = pcall(ns.FullName, u)
+                if ok and name and ns.Readable(name) and not seen[name] then seen[name] = true; n = n + 1 end
+            end
+        end
+    end
+    return n >= #ns.roster
 end
 
 -- Every Blizzard unit frame we know how to decorate, if it exists on this client, plus HealKit's
@@ -113,7 +152,8 @@ local function BuildFrameList()
     local now = GetTime()
     local since = now - lastThirdScan
     if (needThird and since > 10 and now - lastRoster > 3) or since > 120 then
-        needThird = false; ScanThirdParty(known)
+        needThird = false
+        if Covered(known) then lastThirdScan = now else ScanThirdParty(known) end
     end
     for _, f in ipairs(thirdParty) do add(f) end
     for f, o in pairs(overlays) do
@@ -277,11 +317,20 @@ end
 -- ---------------------------------------------------------------------------
 -- Update
 -- ---------------------------------------------------------------------------
+-- unit token -> roster entry, rebuilt once per refresh pass (was a name search per frame)
+local byUnit = {}
+local function BuildUnitMap()
+    wipe(byUnit)
+    for _, e in ipairs(ns.roster) do if e.unit then byUnit[e.unit] = e end end
+end
 local function EntryForUnit(unit)
+    local e = byUnit[unit]
+    if e then return e end
+    -- tokens like "raid3" vs "party1" for the same player: fall back to the name
     local name = ns.FullName(unit)
     if not name then return nil end
-    for _, e in ipairs(ns.roster) do
-        if e.name == name then return e end
+    for _, x in ipairs(ns.roster) do
+        if x.name == name then return x end
     end
 end
 
@@ -303,7 +352,9 @@ local function UpdateFrame(f)
     o:Show()
 
     local me = ns.Me()
-    local slots = {}
+    local slots = o.slots or {}
+    o.slots = slots
+    wipe(slots)
     local alive = ns.Eligible(e)
 
     -- your assigned blessing for this player's class
@@ -346,6 +397,10 @@ local function UpdateFrame(f)
     Place(o, slots)
 end
 
+local function UpdateIfWanted(f, units)
+    if not units or (f:IsVisible() and units[FrameUnit(f) or ""]) then UpdateFrame(f) end
+end
+
 -- units: optional set of unit tokens; only their frames are updated
 function ns.RefreshFrameIcons(units)
     if InCombatLockdown() then
@@ -357,10 +412,9 @@ function ns.RefreshFrameIcons(units)
         return
     end
     if GetTime() - lastListBuild > 5 then BuildFrameList() end
+    BuildUnitMap()
     for _, f in ipairs(frameList) do
-        local ok = pcall(function()
-            if not units or (f:IsVisible() and units[FrameUnit(f) or ""]) then UpdateFrame(f) end
-        end)
+        local ok = pcall(UpdateIfWanted, f, units)
         if not ok and overlays[f] then
             overlays[f]:Hide()
             SetClick(overlays[f], f, nil, nil)
@@ -387,6 +441,10 @@ driver:SetScript("OnEvent", function(_, event, unit)
     end
 end)
 driver:SetScript("OnUpdate", function(_, dt)
+    if walk then
+        if InCombatLockdown() then walk, walkFound, walkKnown = nil, nil, nil; needThird = true
+        else WalkStep() end
+    end
     elapsed, sinceFull = elapsed + dt, sinceFull + dt
     if elapsed < 0.25 or not ns.db then return end
     elapsed = 0

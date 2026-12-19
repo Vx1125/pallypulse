@@ -842,7 +842,8 @@ function ns.BuildBar()
             ns.ApplyBarFade(dt)
         end
         elapsed = elapsed + dt
-        if elapsed < 0.4 then return end
+        -- In a raid someone's auras change every moment; one refresh a second is plenty.
+        if elapsed < (IsInRaid() and 1 or 0.4) then return end
         if ns.dirty or elapsed > 5 then
             elapsed = 0
             ns.RefreshBar()

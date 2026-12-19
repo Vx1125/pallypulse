@@ -459,18 +459,18 @@ function ns.ArmOathSwap()
         add(ns.oath[me])
         for _, t in ipairs(ns.FindTanks()) do add(t) end
     end
+    -- Runs on every Smart Buff refresh: only write attributes that changed.
+    local function put(k, v) if b:GetAttribute(k) ~= v then b:SetAttribute(k, v) end end
     for i, t in ipairs(list) do
-        b:SetAttribute("sw-u" .. i, t.unit)
-        b:SetAttribute("sw-g" .. i, ns.SafeUnit(UnitGUID, t.unit, nil))
-        b:SetAttribute("sw-name" .. i, t.name)
+        put("sw-u" .. i, t.unit)
+        put("sw-g" .. i, ns.SafeUnit(UnitGUID, t.unit, nil))
+        put("sw-name" .. i, t.name)
     end
-    b:SetAttribute("sw-n", #list)
-    b:SetAttribute("sw-cur", 1)
-    b:SetAttribute("sw-t", nil)
-    b:SetAttribute("sw-s", ns.OATH.name)
-    local castDown = true
-    pcall(function() if GetCVarBool then castDown = GetCVarBool("ActionButtonUseKeyDown") end end)
-    b:SetAttribute("castdown", castDown and true or false)
+    put("sw-n", #list)
+    put("sw-cur", 1)
+    put("sw-t", nil)
+    put("sw-s", ns.OATH.name)
+    put("castdown", not (GetCVarBool and GetCVarBool("ActionButtonUseKeyDown") == false))
 end
 
 local function BuildOathSwap(header)

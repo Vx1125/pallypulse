@@ -143,6 +143,7 @@ ns.dirty = true     -- bar needs a refresh
 -- Roster
 -- ---------------------------------------------------------------------------
 function ns.ScanRoster()
+    if ns.InvalidateTanks then ns.InvalidateTanks() end
     wipe(ns.roster); wipe(ns.byClass); wipe(ns.paladins)
     local units = {}
     if IsInRaid() then
@@ -683,18 +684,33 @@ function ns.AutoAssign()
 end
 
 -- Tanks in the group: raid Main Tank markers first, then group roles if the client has them.
+-- Cached for a second: Smart Buff, Oath and the window all ask several times per refresh.
+local tankCache, tankAt, tankRoster = nil, -100, nil
+function ns.InvalidateTanks() tankCache = nil end
 function ns.FindTanks()
+    local now = GetTime()
+    if tankCache and now - tankAt < 1 and tankRoster == ns.roster and not ns.preview then
+        local copy = {}
+        for i, t in ipairs(tankCache) do copy[i] = t end
+        return copy
+    end
     local tanks, seen = {}, {}
     local function add(e) if not seen[e.name] then seen[e.name] = true; tanks[#tanks + 1] = e.name end end
-    for _, e in ipairs(ns.roster) do
-        local ok, mt = pcall(function() return GetPartyAssignment and GetPartyAssignment("MAINTANK", e.unit) end)
-        if ok and mt and Readable(mt) then add(e) end
+    if GetPartyAssignment then
+        for _, e in ipairs(ns.roster) do
+            local ok, mt = pcall(GetPartyAssignment, "MAINTANK", e.unit)
+            if ok and mt and Readable(mt) then add(e) end
+        end
     end
     for _, e in ipairs(ns.roster) do
-        local ok, role = pcall(function() return UnitGroupRolesAssigned and UnitGroupRolesAssigned(e.unit) end)
+        local ok, role = false, nil
+        if UnitGroupRolesAssigned then ok, role = pcall(UnitGroupRolesAssigned, e.unit) end
         if (ns.preview and e.fake and e.role == "TANK") or (ok and Readable(role) and role == "TANK") then add(e) end
     end
-    return tanks
+    tankCache, tankAt, tankRoster = tanks, now, ns.roster
+    local copy = {}
+    for i, t in ipairs(tanks) do copy[i] = t end
+    return copy
 end
 
 -- Give each paladin known to have Oath of Light (and without a target in the group yet) a tank.
@@ -936,8 +952,24 @@ end
 -- so each unit's auras are read once per refresh instead of several times.
 local scanCache = {}
 local handCache = {}
-function ns.BeginScan() wipe(scanCache); wipe(handCache) end
+-- UNIT_AURA invalidates a unit as soon as its auras change, so cached scans stay right between
+-- refreshes. A full rescan happens at most every 5 s (or when forced: roster change, combat
+-- ending, a debug test). Re-reading 40 players' auras on every bar refresh was the main cost
+-- in a 40-man raid.
+local lastFullScan = -100
+function ns.BeginScan(force)
+    local now = GetTime()
+    if force or now - lastFullScan > 5 then
+        wipe(scanCache); wipe(handCache)
+        lastFullScan = now
+    end
+end
 function ns.InvalidateScan(unit) if unit then scanCache[unit] = nil; handCache[unit] = nil end end
+
+-- Field reads on aura data can raise for "secret" auras; these run inside pcall without
+-- building a closure for every aura slot (that garbage added up to megabytes in a raid).
+local function AuraName(d) return d.name end
+local function AuraFields(d) return d.name, d.expirationTime, d.sourceUnit end
 
 -- Name of a hand blessing (Freedom / Protection / Sacrifice) that *you* have on unit, or false.
 function ns.HandActive(unit)
@@ -951,7 +983,10 @@ function ns.HandActive(unit)
         if modern then
             local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HELPFUL|PLAYER")
             if ok and not d then fin = true
-            elseif ok then pcall(function() name = d.name end) end
+            elseif ok then
+                local ok2, n = pcall(AuraName, d)
+                if ok2 then name = n end
+            end
         else
             local ok, n = pcall(UnitBuff, unit, i, "PLAYER")
             if ok and not n then fin = true elseif ok then name = n end
@@ -990,7 +1025,7 @@ function ns.ScanBlessings(unit)
             elseif not d then
                 finished = true
             else
-                local ok2, n, e, su = pcall(function() return d.name, d.expirationTime, d.sourceUnit end)
+                local ok2, n, e, su = pcall(AuraFields, d)
                 if ok2 then name, exp, src = n, e, su else hidden = true end
             end
         else
@@ -1029,8 +1064,7 @@ function ns.ScanBlessings(unit)
                 for _, nm in ipairs({ b.greater, b.single }) do
                     local ok, d = pcall(byName, unit, nm, "HELPFUL")
                     if ok and type(d) == "table" then
-                        local e, su
-                        pcall(function() e, su = d.expirationTime, d.sourceUnit end)
+                        local _, _, e, su = pcall(AuraFields, d)
                         if not Readable(e) or not e then e = 0 end
                         if not found[b.key] or e > found[b.key] then found[b.key] = e end
                         if type(su) == "string" and Readable(su) then
@@ -1447,11 +1481,12 @@ core:SetScript("OnEvent", function(_, event, ...)
         ns.RequestSync()
         ns.ScheduleAutoOath()
     elseif event == "PLAYER_ROLES_ASSIGNED" or event == "ROLE_CHANGED_INFORM" then
+        ns.InvalidateTanks()
         ns.ScheduleAutoOath()
         ns.dirty = true
     elseif event == "GROUP_ROSTER_UPDATE" then
         -- Fires over and over while a raid zones in: rescan now (cheap), the rest once it settles.
-        ns.BeginScan()   -- unit tokens may now point at different players
+        ns.BeginScan(true)   -- unit tokens may now point at different players
         ns.ScanRoster()
         rosterGen = rosterGen + 1
         local gen = rosterGen
@@ -1478,12 +1513,12 @@ core:SetScript("OnEvent", function(_, event, ...)
             ns.dirty = true
         end
     elseif event == "PLAYER_REGEN_ENABLED" then
-        ns.BeginScan()
+        ns.BeginScan(true)
         ns.ScanRoster()
         ns.ScheduleAutoOath()
         C_Timer.After(0.4, function()
             if not InCombatLockdown() then
-                ns.BeginScan()
+                ns.BeginScan(true)
                 ns.dirty = true
                 ns.QueueSmart()
                 if ns.RefreshWindow then ns.RefreshWindow() end
@@ -1532,7 +1567,7 @@ function ns.Debug(arg)
     if arg == "test" and InCombatLockdown() then ns.Print("Live buff checks resume after combat.") return end
     if arg == "test" then
         -- what Smart Buff would do right now, without casting anything
-        if ns.BeginScan then ns.BeginScan() end
+        if ns.BeginScan then ns.BeginScan(true) end
         local jobs, st = ns.Candidates()
         ns.Print(("Missing %d, expiring %d, out of range %d"):format(st.missing, st.expiring, st.far))
         for i, j in ipairs(jobs) do

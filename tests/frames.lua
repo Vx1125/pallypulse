@@ -63,6 +63,8 @@ return function(ns, check)
         for i,c in ipairs(chain) do if c==f then return chain[i+1] end end
     end
     ns.RefreshFrameIcons()
+    ns.FlushFrameWalk()          -- the frame walk is spread over several frames in game
+    ns.RefreshFrameIcons()
     local function passive(f)
         local o=f.children[1]
         return #f.children==1 and o and o.mouse==false and o.bless and not o.bless.hidden
