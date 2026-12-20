@@ -294,7 +294,8 @@ local function SetSlot(s, icon, left, missing, far)
     s.icon:SetTexture(icon or W.QUESTION)
     s.icon:SetDesaturated((missing or far) and true or false)
     s.timer:SetText(combat and (left and ("~" .. W.FormatTime(left)) or "?") or (missing and "" or W.FormatTime(left)))
-    if s:GetWidth() < 18 then s.timer:SetText(combat and "?" or "") end
+    -- Small icons have no room for a timer: no text, except "?" when the blessing is unknown.
+    if s:GetWidth() < 18 then s.timer:SetText((combat and not left) and "?" or "") end
     s.bang:SetShown(missing and true or false)
     local c = (missing and not far) and S.bad or (far and S.dim) or s.border
     s:SetBackdropBorderColor(c[1], c[2], c[3], 1)
