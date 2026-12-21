@@ -1,5 +1,9 @@
 # PallyPulse
 
+## 1.5.2
+- Click the blessing icon on any party or raid frame to rebless, in combat too (HealKit and other addon frames included). On by default.
+- Small frame icons no longer show "?" in combat when the blessing is known.
+
 ## 1.5.1
 - Much less work in 40-man raids: no more hitches from the bar, raid frame icons or memory use.
 - Ready check no longer freezes the game while answers come in.
